@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Myron · VR mesh editor</title>
+<style>
+body{margin:0;background:#101821;color:#e9f4fa;font:16px system-ui}
+canvas{display:block;position:fixed;inset:0;z-index:-1}
+aside{padding:24px;width:520px;max-width:90vw}
+h1{letter-spacing:.12em;margin:0;font-size:26px}p{color:#a5bdd1}
+#vr{background:#71ecdb;color:#11262b;border:none;border-radius:12px;font:bold 18px system-ui;padding:14px 30px;margin-bottom:18px}
+#vr:disabled{opacity:.65}
+</style>
+<aside><h1>MYRON</h1><p>VR mesh editor &nbsp; / &nbsp; Quest 3</p>
+<button id="vr" disabled>Checking WebXR…</button>
+<div id="menu"></div><p id="hint">B opens the menu in VR. Grip moves the workspace. Trigger edits vertices.</p></aside>
+<script type="module" src="./main.js"></script></html>

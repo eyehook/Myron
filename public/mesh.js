@@ -1,0 +1,133 @@
+import {Vector3,Quaternion,Float32BufferAttribute,BufferAttribute} from './three/three.module.min.js'
+
+const vec=()=>new Vector3()
+const key=p=>[p.x,p.y,p.z].map(x=>Math.round(x*1e7)).join(',')
+const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
+
+// An editable part can span multiple glTF primitives in one local frame.
+export class MeshData {
+  constructor(parts){
+    this.parts=parts
+    this.frame=parts[0]
+    this.vertices=[]
+    this.triangles=[]
+    this.edges=new Map()
+    const slots=[], faces=[], directed=new Map(), seams=new Map()
+    for(const mesh of parts){
+      const g=mesh.geometry=mesh.geometry.clone()
+      const pos=g.attributes.position
+      const positions=[]
+      for(let i=0;i<pos.count;i++) positions.push(...vec().fromBufferAttribute(pos,i).toArray())
+      g.setAttribute('position',new Float32BufferAttribute(positions,3))
+      if(!g.index) g.setIndex(Array.from({length:pos.count},(_,i)=>i))
+      if(!g.attributes.normal) g.computeVertexNormals()
+      const normals=[], base=slots.length
+      for(let i=0;i<pos.count;i++){
+        const n=vec().fromBufferAttribute(g.attributes.normal,i)
+        normals.push(...n.toArray())
+        const p=vec().fromBufferAttribute(pos,i)
+        slots.push({g,i,p,n,key:key(p),parent:base+i})
+      }
+      g.setAttribute('normal',new Float32BufferAttribute(normals,3))
+      if(g.attributes.tangent && g.attributes.uv) g.setAttribute('tangent',new BufferAttribute(new Float32Array(pos.count*4),4))
+      for(let i=0;i<g.index.count;i+=3){
+        const f=[0,1,2].map(j=>base+g.index.getX(i+j))
+        faces.push(f)
+        for(let j=0;j<3;j++){
+          const a=f[j], b=f[(j+1)%3], k=edge(a,b)
+          slots[a].used=true
+          if(directed.has(k)) directed.set(k,null)
+          else directed.set(k,[a,b])
+        }
+      }
+    }
+    function root(i){
+      while(slots[i].parent!==i) i=slots[i].parent=slots[slots[i].parent].parent
+      return i
+    }
+    for(const pair of directed.values()) if(pair){
+      const [a,b]=pair,k=edge(slots[a].key,slots[b].key)
+      if(!seams.has(k)) seams.set(k,[])
+      seams.get(k).push(pair)
+    }
+    for(const pairs of seams.values()) if(pairs.length===2){
+      const [[a,b],[c,d]]=pairs
+      if(slots[a].key!==slots[b].key && slots[a].key===slots[d].key && slots[b].key===slots[c].key){
+        slots[root(a)].parent=root(d)
+        slots[root(b)].parent=root(c)
+      }
+    }
+    const groups=new Map()
+    for(const [i,s] of slots.entries()){
+      if(!s.used) continue
+      const id=root(i)
+      if(!groups.has(id)){
+        const v={id:this.vertices.length,p:s.p.clone(),slots:[],fans:[],faces:new Set(),neighbors:new Set()}
+        groups.set(id,v)
+        this.vertices.push(v)
+      }
+      const v=s.vertex=groups.get(id)
+      v.slots.push(s)
+      let fan=v.fans.find(f=>f.n.distanceToSquared(s.n)<1e-10)
+      if(!fan) v.fans.push(fan={n:s.n,slots:[],faces:new Set(),base:vec()})
+      fan.slots.push(s)
+      s.fan=fan
+    }
+    for(const face of faces){
+      const vs=face.map(i=>slots[i].vertex)
+      const t={vs,normal:vec()}
+      this.triangles.push(t)
+      face.forEach((i,j)=>{
+        slots[i].fan.faces.add(t)
+        const a=vs[j],b=vs[(j+1)%3]
+        a.faces.add(t)
+        if(a===b) return
+        a.neighbors.add(b)
+        b.neighbors.add(a)
+        const k=edge(a.id,b.id)
+        if(!this.edges.has(k)) this.edges.set(k,[])
+        this.edges.get(k).push(t)
+      })
+    }
+    this.sync(this.vertices,true)
+  }
+  sync(changed,initial=false){
+    const faces=new Set(), affected=new Set(), dirty=new Set()
+    for(const v of changed){
+      for(const s of v.slots){
+        if(!initial) s.g.attributes.position.setXYZ(s.i,v.p.x,v.p.y,v.p.z)
+        dirty.add(s.g)
+      }
+      for(const t of v.faces) faces.add(t)
+    }
+    const tmp=vec(), sum=vec(), q=new Quaternion()
+    for(const t of faces){
+      const [a,b,c]=t.vs
+      t.normal.subVectors(b.p,a.p).cross(tmp.subVectors(c.p,a.p))
+      for(const v of t.vs) affected.add(v)
+    }
+    for(const v of affected) for(const fan of v.fans){
+      sum.set(0,0,0)
+      for(const t of fan.faces) sum.add(t.normal)
+      sum.normalize()
+      if(initial) fan.base.copy(sum)
+      else {
+        tmp.copy(fan.n)
+        if(sum.lengthSq() && fan.base.lengthSq()) tmp.applyQuaternion(q.setFromUnitVectors(fan.base,sum))
+        for(const {g,i} of fan.slots){
+          g.attributes.normal.setXYZ(i,tmp.x,tmp.y,tmp.z)
+          dirty.add(g)
+        }
+      }
+    }
+    for(const g of dirty){
+      if(!initial) g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true
+      g.computeBoundingBox()
+      g.computeBoundingSphere()
+      if(g.attributes.tangent && g.attributes.uv){
+        g.computeTangents()
+        g.attributes.tangent.needsUpdate=true
+      }
+    }
+  }
+}
