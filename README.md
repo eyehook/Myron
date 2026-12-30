@@ -15,20 +15,24 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 
 | Input | Action |
 | --- | --- |
-| Either trigger | Capture available vertices in the sphere. Translate and rotate around the grab point. Release to commit. |
+| Either trigger | Grab available vertices or activate a mesh at the sphere center. Release to commit an edit. |
 | Either grip | Move and rotate the workspace. Add the second grip to scale by hand separation, move by midpoint and rotate with the hands. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
 | Right A / B | Toggle grid snapping / toggle menu at current view. |
 | Left X / Y | Undo / redo across meshes. Disabled during grabs. |
 
-Cyan markers are free, yellow are in range and coral are captured. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss or opening the menu ends a grab at its last valid pose. Release held controls before resuming. The menu temporarily hides the workspace for clear pointing.
+The trigger checks the active mesh first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
+
+With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. A miss keeps the current mesh. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
+
+Cyan markers are free, yellow are grab candidates and coral are captured. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss or opening the menu ends a grab at its last valid pose. Release held controls before resuming. The menu temporarily hides the workspace for clear pointing.
 
 ## Models and settings
 
 - **Files** — Slide Model to choose Cube, Plane, Sphere, Cylinder or a server file. Place self-contained GLBs in `imports/`, refresh, select and press Import selected. Loading replaces the current model and clears history. Export first to keep changes. Export GLB writes the whole model to `exports/name_edited.glb`, then `name_edited_1.glb` and so on. The status shows the result. The server creates both directories. Model files are ignored by Git.
 - **Mesh** — Select the active mesh by number and name. Switch between solid and wireframe, hide markers or adjust marker radius in millimetres.
 - **Tools** — Set each sphere radius independently (5–200 mm by default). Limits and grid spacings live in public/view.js.
-- **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. It rounds the grab anchor's displacement in model axes relative to its starting point. Every captured vertex receives the same translation correction. Rotation remains continuous.
+- **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. A single vertex snaps immediately to the nearest grid coordinate on each model axis, even if it started off grid. A group keeps its original spacing and offsets. Only the grab point’s displacement rounds to grid increments, with the same correction applied to every vertex. Rotation remains continuous.
 - **Space** — Reset workspace restores the initial centered fit, orientation and scale. Viewing changes and settings never enter undo history.
 
 The application loads its modules locally. Once loaded, the editor and samples remain usable if USB disconnects. Refresh, file import, export and reloading the page require the server. GET /api/imports returns JSON. GET /api/imports/:filename and POST /api/exports/:filename transfer binary model/gltf-binary. Export requests are limited to 256 MiB. The server accepts only direct GLB names and uses exclusive file creation. It has no geometry processing or persistent sessions.
@@ -45,4 +49,4 @@ Three.js r170 and selected addons are bundled in public/three with relative impo
 
 ## Verification
 
-Automated tests cover seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks are linear in active vertices. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.
+Automated tests cover seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks remain linear in active vertices. Only trigger presses without candidates scan mesh bounds, using reusable temporary vectors and a box. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.

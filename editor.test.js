@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from './public/three/three.module.min.js'
 import {load} from './public/files.js'
 import {MeshData} from './public/mesh.js'
-import {History,query} from './public/edit.js'
+import {History,query,meshAt} from './public/edit.js'
 import {workspace,manipulate} from './public/view.js'
 import {create} from './server.js'
 import {mkdtemp,realpath,writeFile,readFile,symlink,rm,mkdir} from 'node:fs/promises'
@@ -179,4 +179,100 @@ test('material primitives share boundary vertices in one local frame',()=>{
   mesh.sync([seam])
   assert.equal(a.geometry.attributes.position.getZ(1),.25)
   assert.equal(b.geometry.attributes.position.getZ(0),.25)
+})
+
+test('absolute snap lands independent IDs together through nested transforms',async()=>{
+  const {scene,meshes:[m]}=await load('Cube')
+  const w=new T.Group()
+  w.add(scene)
+  w.position.set(3,4,5)
+  w.rotation.y=.7
+  w.scale.setScalar(2)
+  scene.rotation.x=.3
+  m.frame.scale.set(2,3,1)
+  w.updateMatrixWorld(true)
+  const history=new History(),[a,b,c]=m.vertices
+  const target=w.localToWorld(new T.Vector3(.19,.03,-.21))
+  for(const v of [a,b]){
+    const h=hand(v)
+    history.begin(m,h)
+    h.pose.setPosition(target.clone().sub(m.frame.localToWorld(v.p.clone())))
+    history.move(h,w,.1)
+    history.end(h)
+  }
+  assert.deepEqual(a.p,b.p)
+  close(w.worldToLocal(m.frame.localToWorld(a.p.clone())),new T.Vector3(.2,0,-.2))
+  const center=m.frame.localToWorld(a.p.clone()),h=hand(),other=hand()
+  query(m,center,.01,h.inside)
+  assert.deepEqual([...h.inside],[a])
+  history.begin(m,h)
+  query(m,center,.01,other.inside)
+  assert.deepEqual([...other.inside],[b])
+  h.pose.makeTranslation(.013,0,0)
+  history.move(h,w,0)
+  history.end(h)
+  close(m.frame.localToWorld(b.p.clone()),center)
+  history.apply()
+  assert.deepEqual(a.p,b.p)
+  query(m,center,100,h.inside)
+  assert.ok([a,b,c].every(v=>h.inside.has(v)))
+  history.apply(true)
+  assert.ok(!a.p.equals(b.p))
+  assert.equal(m.vertices[0],a)
+})
+
+test('local boxes resolve overlaps by world center then import order and follow history',async()=>{
+  const meshes=await Promise.all([1,2].map(async()=> (await load('Cube')).meshes[0]))
+  const [a,b]=meshes,root=new T.Group()
+  root.add(a.frame.parent,b.frame.parent)
+  root.position.x=5
+  root.rotation.z=Math.PI/4
+  b.frame.position.x=.5
+  b.frame.scale.setScalar(3)
+  root.updateMatrixWorld(true)
+  const at=x=>root.localToWorld(new T.Vector3(x,0,0))
+  assert.equal(meshAt(meshes,at(.2)),0)
+  assert.equal(meshAt(meshes,at(.4)),1)
+  assert.equal(meshAt([a],at(.6)),-1)
+  b.frame.position.x=0
+  root.updateMatrixWorld(true)
+  assert.equal(meshAt(meshes,at(0)),0)
+  const history=new History(),h=hand(...a.vertices)
+  history.begin(a,h)
+  h.pose.makeTranslation(1,1,0)
+  history.move(h,root,0)
+  history.end(h)
+  assert.equal(meshAt([a],at(0)),-1)
+  history.apply()
+  assert.equal(meshAt([a],at(0)),0)
+  history.apply(true)
+  assert.equal(meshAt([a],at(0)),-1)
+})
+
+test('XR activation consumes a press and the other hand cannot switch during a grab',async()=>{
+  const {controls}=await import('./public/input.js')
+  const a=(await load('Cube')).meshes[0],b=(await load('Cube')).meshes[0]
+  b.frame.position.set(2,0,0)
+  b.frame.updateMatrixWorld()
+  const app={scene:new T.Scene(),history:new History(),mesh:a,model:{meshes:[a,b]},
+    menu:{panel:{removePointer(){}},ui:{}},activate(i){this.mesh=this.model.meshes[i]}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  const sources=['left','right'].map(handedness=>({handedness,targetRaySpace:new T.Matrix4(),
+    gamepad:{buttons:[{pressed:false}],axes:[]}}))
+  const frame={session:{inputSources:sources,visibilityState:'visible'},getViewerPose:()=>true,
+    getPose:m=>({transform:{matrix:m.elements}})}
+  const [l,r]=sources
+  l.targetRaySpace.makeTranslation(2.5,.5,.565)
+  r.targetRaySpace.makeTranslation(0,0,.065)
+  tick(frame,.01)
+  l.gamepad.buttons[0].pressed=true
+  tick(frame,.01)
+  assert.equal(app.mesh,b)
+  assert.equal(tick(frame,.01)[0].grab,undefined)
+  assert.equal(app.history.past.length,0)
+  l.gamepad.buttons[0].pressed=false
+  tick(frame,.01)
+  l.gamepad.buttons[0].pressed=r.gamepad.buttons[0].pressed=true
+  assert.equal(tick(frame,.01)[0].grab.rows.length,1)
+  assert.equal(app.mesh,b)
 })

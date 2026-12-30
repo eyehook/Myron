@@ -1,5 +1,5 @@
 import * as T from './three/three.module.min.js'
-import {query} from './edit.js'
+import {query,meshAt} from './edit.js'
 import {workspace,settings,limits,manipulate} from './view.js'
 
 function controller(scene,side){
@@ -100,8 +100,16 @@ export function controls(app,xr){
         }
         const radius=settings[h.side]/1000
         h.ball.scale.setScalar(radius)
-        query(app.mesh,h.point,radius,h.inside)
-        if(trigger&&!h.trigger) app.history.begin(app.mesh,h)
+        if(!h.grab) query(app.mesh,h.point,radius,h.inside)
+        if(trigger&&!h.trigger){
+          if(h.inside.size){
+            app.history.begin(app.mesh,h)
+            h.inside.clear()
+          }else if(!app.history.active){
+            const index=meshAt(app.model.meshes,h.point)
+            if(index>=0) app.activate(index)
+          }
+        }
         if(h.grab){
           app.history.move(h,workspace,settings.snap?settings.step:0)
           if(!trigger) app.history.end(h)

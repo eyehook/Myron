@@ -46,6 +46,9 @@ const app={scene,history:new History(),
   },
   reset(){reset(this.model.scene)},
   activate(i){
+    if(this.history.active) i=this.model.meshes.indexOf(this.mesh)
+    this.menu.ui.update('active',{value:i},{silent:true})
+    if(this.mesh===this.model.meshes[i]) return
     this.dots?.dispose()
     this.mesh=this.model.meshes[i]
     this.dots=markers(scene,this.mesh)
