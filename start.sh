@@ -1,5 +1,5 @@
 #!/bin/bash
-# Double-click in Finder or run from Terminal.
+# Run ./start.sh from Terminal.
 set -u
 
 SITE_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"

@@ -6,7 +6,8 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts){
+  constructor(parts,node=parts[0]){
+    this.node=node
     this.parts=parts
     this.frame=parts[0]
     this.vertices=[]

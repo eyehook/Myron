@@ -124,7 +124,8 @@ test('binary files, no traversal or symlink reads, exclusive writes',async t=>{
   assert.deepEqual(names.sort(),['a_edited.glb','a_edited_1.glb'])
   for(const file of ['imports/a.glb',...names.map(n=>'exports/'+n)]) assert.deepEqual(await readFile(dir+'/'+file),body)
 })
-test('simulated XR input freezes capture, blocks held buttons after tracking loss and isolates menu',async()=>{
+test('simulated XR input freezes capture, blocks held buttons after tracking loss and isolates menu',async t=>{
+  t.after(()=>{workspace.visible=true})
   const {controls}=await import('./public/input.js')
   const {settings}=await import('./public/view.js')
   const model=await load('Cube'), mesh=model.meshes[0]
@@ -275,4 +276,212 @@ test('XR activation consumes a press and the other hand cannot switch during a g
   l.gamepad.buttons[0].pressed=r.gamepad.buttons[0].pressed=true
   assert.equal(tick(frame,.01)[0].grab.rows.length,1)
   assert.equal(app.mesh,b)
+})
+
+const grip=(x=0,y=0,z=0)=>({position:new T.Vector3(x,y,z)})
+test('nested object grip uses grid axes, retains pivot and shares history with vertex edits',async()=>{
+  const {scene,meshes:[mesh]}=await load('Cube')
+  const w=new T.Group(),node=mesh.node,history=new History()
+  w.add(scene)
+  w.position.set(1,2,3)
+  w.scale.setScalar(3)
+  w.rotation.y=.7
+  scene.rotation.z=Math.PI/2
+  scene.scale.set(2,1,1)
+  node.position.set(.03,.07,.12)
+  node.scale.set(.4,.4,.2)
+  node.rotation.x=Math.PI
+  for(const v of mesh.vertices) v.p.x+=2
+  mesh.sync(mesh.vertices)
+  w.updateMatrixWorld(true)
+  const center=()=>w.worldToLocal(node.localToWorld(new T.Vector3(2,0,0)))
+  const initial=center(),rotation=node.quaternion.clone(),vertices=mesh.vertices.map(v=>v.p.clone())
+  const a=grip(),b=grip(1),step=.25
+  history.beginGrip(mesh)
+  const move=()=>history.grip.move(a,b,w,step)
+  history.grip.move(a,null,w,step)
+  a.position.set(.21,.01,-.48).multiplyScalar(3).applyQuaternion(w.quaternion)
+  history.grip.move(a,null,w,step)
+  const pivot=initial.clone().add(new T.Vector3(.25,0,-.5))
+  close(center(),pivot)
+  a.position.setScalar(0)
+  move()
+  a.position.set(1,2,0)
+  b.position.set(1,3,0)
+  move()
+  close(node.scale,new T.Vector3(.4,.4,.2))
+  b.position.y=3.475
+  move()
+  close(node.scale,new T.Vector3(.625,.625,.3125))
+  close(center(),pivot)
+  history.grip.move(b,null,w,step)
+  move()
+  history.grip.move(a,null,w,step)
+  close(center(),pivot)
+  assert.ok(node.quaternion.equals(rotation))
+  assert.deepEqual(mesh.vertices.map(v=>v.p),vertices)
+  history.endGrip()
+  assert.equal(history.past.length,1)
+  assert.equal(meshAt([mesh],w.localToWorld(pivot.clone())),0)
+  const h=hand(),v=mesh.vertices[0]
+  query(mesh,node.localToWorld(v.p.clone()),.001,h.inside)
+  history.begin(mesh,h)
+  h.pose.makeTranslation(.1,0,0)
+  history.move(h,w,0)
+  history.end(h)
+  const edited=v.p.clone()
+  assert.ok(!edited.equals(vertices[0]))
+  history.apply()
+  close(v.p,vertices[0])
+  history.apply()
+  close(center(),initial)
+  history.apply(true)
+  close(center(),pivot)
+  history.apply(true)
+  close(v.p,edited)
+})
+
+test('dual grip waits for separation, avoids zero scales and ignores no-op gestures',async()=>{
+  const {scene,meshes:[mesh]}=await load('Cube')
+  const w=new T.Group(),history=new History(),a=grip(),b=grip()
+  w.add(scene)
+  w.updateMatrixWorld(true)
+  const move=step=>history.grip.move(a,b,w,step)
+  history.beginGrip(mesh)
+  move(.3)
+  b.position.x=1
+  move(.3)
+  move(.3)
+  history.endGrip()
+  assert.equal(history.past.length,0)
+  history.beginGrip(mesh)
+  move(.3)
+  b.position.x=0
+  move(.3)
+  assert.equal(mesh.node.scale.x,.3)
+  move(0)
+  assert.ok(mesh.node.scale.x>0)
+  b.position.x=1.23
+  move(0)
+  assert.equal(mesh.node.scale.x,1.23)
+  history.endGrip()
+})
+
+test('XR grips ignore wrist rotation, lock selection and switch to workspace on a miss',async t=>{
+  const {controls}=await import('./public/input.js')
+  const model=await load('Cube'),mesh=model.meshes[0],scene=new T.Scene()
+  const previous=workspace.clone(false)
+  workspace.position.setScalar(0)
+  workspace.scale.setScalar(1)
+  workspace.quaternion.identity()
+  workspace.add(model.scene)
+  workspace.updateMatrixWorld(true)
+  t.after(()=>{
+    manipulate()
+    workspace.remove(model.scene)
+    workspace.copy(previous,false)
+    workspace.updateMatrixWorld(true)
+  })
+  const app={scene,model,mesh,history:new History(),menu:{panel:{removePointer(){}},ui:{}},
+    activate(i){this.mesh=model.meshes[i]}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  const buttons=[{pressed:false},{pressed:false}],pose=new T.Matrix4()
+  const frame={session:{inputSources:[{handedness:'right',gamepad:{buttons,axes:[]}}],visibilityState:'visible'},
+    getViewerPose:()=>true,getPose:()=>({transform:{matrix:pose.elements}})}
+  function step(x,trigger=false,held=false){
+    pose.setPosition(x,0,0)
+    buttons[0].pressed=trigger
+    buttons[1].pressed=held
+    tick(frame,.01)
+    workspace.updateMatrixWorld(true)
+  }
+  step(3)
+  step(3,false,true)
+  pose.makeRotationY(1)
+  step(3,true,true)
+  assert.equal(app.mesh,mesh)
+  assert.equal(mesh.node.position.length(),0)
+  step(4,false,true)
+  step(4)
+  assert.equal(mesh.node.position.x,1)
+  assert.equal(app.history.past.length,1)
+  step(4,true)
+  assert.equal(app.mesh,undefined)
+  step(1,false,true)
+  step(1,true,true)
+  assert.equal(app.mesh,undefined)
+  step(2,false,true)
+  step(2)
+  assert.equal(workspace.position.x,1)
+  assert.equal(app.history.past.length,1)
+  step(2,true)
+  assert.equal(app.mesh,mesh)
+})
+
+test('shared primitive node scales as one object and markers retain physical size',async()=>{
+  const {prepare}=await import('./public/files.js')
+  const {markers,settings}=await import('./public/view.js')
+  const root=new T.Group(),node=new T.Group(),w=new T.Group(),scene=new T.Scene()
+  root.add(node)
+  w.add(root)
+  w.scale.setScalar(4)
+  const associations=new Map([[node,{meshes:1}]])
+  for(const x of [-1,1]){
+    const part=new T.Mesh(new T.BoxGeometry().translate(x,0,0))
+    associations.set(part,{meshes:1})
+    node.add(part)
+  }
+  const {meshes}=prepare({scene:root,parser:{associations}})
+  w.updateMatrixWorld(true)
+  assert.equal(meshes.length,1)
+  const mesh=meshes[0],history=new History(),a=grip(),b=grip(1)
+  const dots=markers(scene,mesh),hands=[hand(),hand()]
+  dots.draw(hands)
+  const instances=scene.children[0],version=instances.instanceColor.version
+  history.beginGrip(mesh)
+  history.grip.move(a,b,w,0)
+  b.position.x=2
+  history.grip.move(a,b,w,0)
+  history.endGrip()
+  dots.draw(hands)
+  assert.equal(node.scale.x,2)
+  for(const part of mesh.parts) assert.equal(part.scale.x,1)
+  const matrix=new T.Matrix4()
+  instances.getMatrixAt(0,matrix)
+  assert.ok(Math.abs(matrix.getMaxScaleOnAxis()-settings.size/1000)<1e-8)
+  close(new T.Vector3().setFromMatrixPosition(matrix),mesh.frame.localToWorld(mesh.vertices[0].p.clone()))
+  assert.equal(instances.instanceColor.version,version)
+  dots.dispose()
+})
+
+test('first tracked view fits the unselected model once and keeps the grid level',async t=>{
+  const {controls}=await import('./public/input.js')
+  const {reset}=await import('./public/view.js')
+  const model=await load('Cube'),previous=workspace.clone(false)
+  workspace.add(model.scene)
+  model.scene.position.set(2,-3,4)
+  t.after(()=>{
+    workspace.remove(model.scene)
+    workspace.copy(previous,false)
+    workspace.updateMatrixWorld(true)
+  })
+  const app={scene:new T.Scene(),history:new History(),menu:{panel:{},ui:{}},
+    reset(){reset(model.scene,this.viewer)}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  let pose=null
+  const frame={session:{inputSources:[],visibilityState:'visible'},getViewerPose:()=>pose}
+  tick(frame,.01)
+  const viewer=new T.Matrix4().makeRotationFromEuler(new T.Euler(-.3,1.2,.1,'YXZ')).setPosition(3,1.1,-2)
+  pose={transform:{matrix:viewer.elements}}
+  tick(frame,.01)
+  const center=()=>new T.Box3().setFromObject(model.scene).getCenter(new T.Vector3())
+  const expected=new T.Vector3(0,0,-1).applyMatrix4(viewer).add(new T.Vector3(0,-.5,0))
+  close(center(),expected)
+  close(new T.Vector3(0,1,0).applyQuaternion(workspace.quaternion),new T.Vector3(0,1,0))
+  assert.equal(workspace.scale.x,.45)
+  viewer.setPosition(4,1.8,0)
+  tick(frame,.01)
+  close(center(),expected)
+  app.reset()
+  close(center(),new T.Vector3(0,0,-1).applyMatrix4(viewer).add(new T.Vector3(0,-.5,0)))
 })

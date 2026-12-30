@@ -1,0 +1,230 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from './public/three/three.module.min.js'
+import {RadialMenu} from './public/radial.js'
+import {testMenu} from './public/radial-demo.js'
+import {controls} from './public/input.js'
+import {History} from './public/edit.js'
+import {load} from './public/files.js'
+import {workspace} from './public/view.js'
+
+// Only the canvas paint calls need a stand-in for Node.
+globalThis.document={createElement:()=>({getContext:()=>({strokeText(){},fillText(){}})})}
+const mat=()=>new T.Matrix4()
+const vec=(...args)=>new T.Vector3(...args)
+const near=(a,b)=>assert.ok(a.distanceTo(b)<1e-7)
+function fixture(options={}){
+  const scene=new T.Scene(),actions=[]
+  const menu=new RadialMenu(scene,testMenu,id=>actions.push(id),options)
+  const head=mat().setPosition(0,.238,1)
+  const anchor=mat().makeRotationZ(Math.PI/2),ray=mat()
+  const main={rayPose:ray,pressed:false},off={gripPose:anchor}
+  const hands={[menu.config.offHand]:off,[menu.config.mainHand]:main}
+  const step=(pressed=false,now=100)=>{
+    main.pressed=pressed
+    return menu.update(head,hands,true,now)
+  }
+  function aim(i){
+    const p=menu.ring.localToWorld(menu.slots[i].ball.position.clone())
+    ray.setPosition(p.sub(menu.forward.clone().multiplyScalar(menu.config.pointerLength)))
+  }
+  function click(i){
+    aim(i)
+    step()
+    step(true)
+  }
+  return {scene,menu,head,off,anchor,main,ray,step,aim,click,actions}
+}
+
+test('palm thresholds, wrist pivot, head-facing tilt and configurable tip',()=>{
+  const {menu,anchor,head,step,ray}=fixture({ringRadius:.16,clearance:.1,pointerDirection:[1,0,0]})
+  const tilt=angle=>anchor.makeRotationZ(T.MathUtils.degToRad(90-angle)).setPosition(1,1,1)
+  tilt(45)
+  assert.equal(step(),false)
+  tilt(25)
+  head.makeRotationX(1).setPosition(3,2,1)
+  ray.makeRotationZ(Math.PI/2)
+  assert.equal(step(),true)
+  near(menu.tip,vec(0,.125,0))
+  near(menu.pointer.localToWorld(vec(0,.125,0)),menu.tip)
+  function checkFacing(){
+    for(const {ball,label} of menu.slots){
+      near(label.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(ball.getWorldPosition(vec())).normalize())
+      near(label.getWorldPosition(vec()),ball.getWorldPosition(vec()))
+      assert.ok(label.renderOrder>menu.pointer.renderOrder)
+    }
+    near(menu.ring.localToWorld(vec(0,-.16,0)),vec(1,1.133,1))
+    near(menu.ring.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(menu.ring.position).normalize())
+  }
+  checkFacing()
+  const top=menu.ring.localToWorld(menu.slots[0].ball.position.clone())
+  assert.ok(top.x<1)
+  tilt(45)
+  head.setPosition(1,2,1)
+  assert.equal(step(),true)
+  checkFacing()
+  head.setPosition(1,1.293,2)
+  step()
+  checkFacing()
+  near(menu.ring.getWorldDirection(vec()),vec(0,0,1))
+  tilt(69)
+  assert.equal(step(),true)
+  tilt(71)
+  assert.equal(step(),false)
+  assert.ok(!menu.pointer.visible)
+})
+
+test('each label faces the headset at both lateral extremes, including Back',()=>{
+  const {menu,anchor,head,step,click}=fixture()
+  step()
+  click(0)
+  head.makeRotationZ(.3).setPosition(0,.45,.15)
+  for(const x of [-.7,.7]){
+    anchor.setPosition(x,0,0)
+    step()
+    for(const {ball,label} of menu.slots){
+      const center=ball.getWorldPosition(vec())
+      near(label.getWorldPosition(vec()),center)
+      near(label.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(center).normalize())
+    }
+  }
+})
+
+test('fresh presses, nested Back, action flashes, tracking loss and repeated use',()=>{
+  const {menu,main,step,aim,click,actions,ray,scene}=fixture()
+  ray.setPosition(0,.353,.125)
+  step(true)
+  assert.equal(menu.count,4)
+  assert.equal(menu.stack.length,1)
+  assert.equal(menu.hover,menu.slots[0])
+  click(0)
+  assert.equal(menu.stack.length,2)
+  step(true)
+  assert.equal(menu.stack.length,2)
+  click(0)
+  assert.equal(menu.count,3)
+  assert.equal(menu.stack.length,3)
+  aim(1)
+  step(true)
+  assert.deepEqual(actions,[])
+  click(1)
+  assert.equal(menu.slots[1].ball.material,menu.colors.active)
+  step(true,500)
+  assert.equal(menu.slots[1].ball.material,menu.colors.hover)
+  assert.deepEqual(actions,['test.a1b'])
+  click(2)
+  assert.equal(menu.stack.length,2)
+  click(3)
+  assert.equal(menu.stack.length,1)
+  ray.setPosition(1,1,1)
+  step()
+  step(true)
+  aim(2)
+  step(true)
+  assert.deepEqual(actions,['test.a1b'])
+  click(2)
+  click(1)
+  click(0)
+  assert.deepEqual(actions,['test.a1b','test.c','test.b1'])
+  main.rayPose=null
+  assert.equal(step(true),false)
+  assert.equal(menu.stack.length,0)
+  main.rayPose=ray
+  step(true)
+  assert.equal(menu.stack.length,1)
+  const labels=menu.labels.size,slot=menu.slots[0]
+  for(let i=0;i<100;i++){
+    menu.close()
+    step()
+    click(0)
+    click(0)
+    click(2)
+    click(3)
+  }
+  assert.equal(menu.labels.size,labels)
+  assert.equal(menu.slots[0],slot)
+  let disposed=0
+  for(const m of menu.labels.values()) m.map.addEventListener('dispose',()=>disposed++)
+  menu.dispose()
+  assert.equal(disposed,labels)
+  assert.equal(scene.children.length,0)
+})
+
+test('alternate definition, reversed roles, adaptive spacing and stable overlap ties',()=>{
+  const {menu,step,actions,click}=fixture({mainHand:'left',offHand:'right'})
+  step()
+  menu.setItems(Array.from({length:16},(_,i)=>({label:String(i),action:i})))
+  assert.equal(menu.open,false)
+  step()
+  assert.ok(menu.radius>.18)
+  click(12)
+  assert.deepEqual(actions,[12])
+  menu.localTip.setScalar(0)
+  menu.slots[0].ball.position.set(.01,0,0)
+  menu.slots[1].ball.position.set(-.01,0,0)
+  assert.equal(menu.hit(),menu.slots[0])
+  menu.slots[1].ball.position.x=0
+  assert.equal(menu.hit(),menu.slots[1])
+})
+
+test('XR modal routing preserves selection, blocks shortcuts and waits for release',async()=>{
+  const model=await load('Cube'),mesh=model.meshes[0],history=new History()
+  const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
+  panel.object.visible=false
+  const app={model,mesh,history,scene:new T.Scene(),reset(){},activate(){assert.fail('selection leaked')},
+    menu:{panel,ui:{setValue(){assert.fail('shortcut leaked')}}}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){},getCamera:()=>new T.Camera()})
+  const sources=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat().setPosition(3,0,0),
+    gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false}))}}))
+  const [left,right]=sources
+  const pose=m=>({transform:{matrix:m.elements}})
+  const head=mat()
+  const frame={session:{inputSources:sources,visibilityState:'visible'},getViewerPose:()=>pose(head),getPose:m=>m&&pose(m)}
+  const step=()=>tick(frame,.01)
+  const up=()=>left.gripSpace.makeRotationZ(Math.PI/2)
+  const down=()=>left.gripSpace.identity()
+  const {buttons,axes}=right.gamepad
+  const start=workspace.matrix.clone()
+  step()
+  buttons[1].pressed=true
+  step()
+  up()
+  assert.ok(step()[1].group.visible)
+  buttons[1].pressed=false
+  step()
+  assert.ok(!step()[1].group.visible)
+  axes[3]=1
+  for(const i of [0,1,4,5]) buttons[i].pressed=true
+  step()
+  down()
+  assert.ok(step()[1].group.visible)
+  step()
+  assert.ok(!history.locked)
+  assert.ok(!panel.object.visible)
+  for(const b of buttons) b.pressed=false
+  step()
+  axes[3]=0
+  step()
+  assert.equal(app.mesh,mesh)
+  assert.equal(history.past.length,0)
+  assert.ok(workspace.matrix.equals(start))
+  buttons[5].pressed=true
+  step()
+  up()
+  buttons[5].pressed=false
+  step()
+  assert.ok(panel.object.visible)
+  assert.ok(step()[1].beam.visible)
+  buttons[5].pressed=true
+  step()
+  buttons[5].pressed=false
+  assert.ok(!step()[1].group.visible)
+  right.targetRaySpace=null
+  assert.ok(step()[0].group.visible)
+  down()
+  right.targetRaySpace=mat().setPosition(3,0,0)
+  step()
+  buttons[1].pressed=true
+  step()
+  assert.ok(history.locked)
+})

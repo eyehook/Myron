@@ -8,6 +8,7 @@ import {workspace,rebuild,reset,markers,settings} from './view.js'
 const renderer=new T.WebGLRenderer({antialias:true})
 document.body.append(renderer.domElement)
 renderer.xr.enabled=true
+renderer.xr.setFoveation(0)
 const scene=new T.Scene(), camera=new T.PerspectiveCamera(52,1,.005,200)
 scene.background=new T.Color(0x101821)
 camera.position.set(-.36,1.28,.36)
@@ -40,18 +41,18 @@ const app={scene,history:new History(),
     this.history=new History()
     workspace.add(model.scene)
     this.reset()
-    this.activate(0)
+    this.activate(-1)
     this.display()
     this.menu.update()
   },
-  reset(){reset(this.model.scene)},
+  reset(){reset(this.model.scene,this.viewer)},
   activate(i){
-    if(this.history.active) i=this.model.meshes.indexOf(this.mesh)
+    if(this.history.locked) i=this.model.meshes.indexOf(this.mesh)
     this.menu.ui.update('active',{value:i},{silent:true})
     if(this.mesh===this.model.meshes[i]) return
     this.dots?.dispose()
     this.mesh=this.model.meshes[i]
-    this.dots=markers(scene,this.mesh)
+    this.dots=this.mesh?markers(scene,this.mesh):null
   },
   display(){
     for(const mesh of this.model.meshes) for(const part of mesh.parts)
@@ -61,6 +62,28 @@ const app={scene,history:new History(),
 app.menu=menu(app)
 app.install(await load('Cube'),'Cube')
 app.menu.refresh()
+
+// Keep the loaded version visible. Reloading automatically would lose edits.
+const version=document.querySelector('#version').textContent
+const notice=document.querySelector('#update')
+async function checkVersion(){
+  if(document.hidden) return
+  try{
+    const response=await fetch('./index.html',{cache:'no-store'})
+    if(!response.ok) return
+    const page=new DOMParser().parseFromString(await response.text(),'text/html')
+    const latest=page.querySelector('#version')?.textContent
+    if(!latest) return
+    notice.hidden=latest===version
+    notice.textContent=notice.hidden?'':`Server has ${latest}. Export any edits before reloading.`
+  }catch{
+    // The local server can be offline while the headset is disconnected.
+  }
+}
+setInterval(checkVersion,30000)
+document.addEventListener('visibilitychange',checkVersion)
+renderer.xr.addEventListener('sessionend',checkVersion)
+
 const input=controls(app,renderer.xr)
 const vr=document.querySelector('#vr')
 vr.textContent='WebXR unavailable'
@@ -80,6 +103,6 @@ renderer.setAnimationLoop((now,frame)=>{
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now
   workspace.updateMatrixWorld()
-  app.dots.draw(hands)
+  app.dots?.draw(hands)
   renderer.render(scene,camera)
 })

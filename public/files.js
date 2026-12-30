@@ -47,7 +47,7 @@ export function prepare({scene,parser,animations=[]}){
     groups.get(key).push(o)
   })
   if(!groups.size) throw Error('No triangle meshes')
-  return {scene,meshes:Array.from(groups.values(),parts=>new MeshData(parts))}
+  return {scene,meshes:Array.from(groups,([node,parts])=>new MeshData(parts,node))}
 }
 export function encode(scene){
   // Pass only the imported root. GLTFExporter uses local matrices.

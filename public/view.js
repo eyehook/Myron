@@ -29,13 +29,24 @@ export function rebuild(){
     grid.add(line)
   }
 }
-export function reset(model){
+export function reset(model,viewer){
+  // Measure in model space even after a previous workspace gesture.
+  workspace.position.setScalar(0)
+  workspace.quaternion.identity()
+  workspace.scale.setScalar(1)
+  workspace.updateMatrixWorld(true)
   const box=new T.Box3().setFromObject(model)
   const size=box.getSize(new T.Vector3())
   const scale=T.MathUtils.clamp(.45/(Math.max(...size.toArray())||1),.000001,1e6)
-  workspace.quaternion.identity()
+  const target=new T.Vector3(0,1.28,-.58)
+  if(viewer){
+    target.set(0,0,-1).applyMatrix4(viewer)
+    target.y-=.5
+    // Face the viewer horizontally while keeping the modeling grid level.
+    workspace.rotation.y=Math.atan2(viewer.elements[8],viewer.elements[10])
+  }
   workspace.scale.setScalar(scale)
-  box.getCenter(workspace.position).multiplyScalar(-scale).add(new T.Vector3(0,1.28,-.58))
+  box.getCenter(workspace.position).multiplyScalar(-scale).applyQuaternion(workspace.quaternion).add(target)
   workspace.updateMatrixWorld(true)
   baseline=null
 }
@@ -82,13 +93,14 @@ export function markers(scene,mesh){
       const update=size!==settings.size||!last.equals(world)
       size=settings.size
       last.copy(world)
+      const initialized=!!dots.instanceColor
       let colors=false,positions=false
       const r=size/1000
       matrix.makeScale(r,r,r)
       const left=hands[0].inside,right=hands[1].inside
       for(const v of mesh.vertices){
         const state=v.owner?0xff526b:(left.has(v)||right.has(v))?0xffdc51:0x68f6ff
-        if(update||state!==v.color){
+        if(!initialized||state!==v.color){
           dots.setColorAt(v.id,color.setHex(state))
           colors=true
           v.color=state
@@ -99,6 +111,7 @@ export function markers(scene,mesh){
           v.lastX=v.p.x;v.lastY=v.p.y;v.lastZ=v.p.z
         }
       }
+
       if(colors) dots.instanceColor.needsUpdate=true
       if(positions) dots.instanceMatrix.needsUpdate=true
     }

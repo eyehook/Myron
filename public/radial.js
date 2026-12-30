@@ -1,0 +1,221 @@
+import * as T from './three/three.module.min.js'
+
+// Physical metres, degrees from world up, and milliseconds.
+export const radialDefaults={
+  offHand:'left',mainHand:'right',palm:[1,0,0],openAngle:35,closeAngle:70,
+  ringRadius:.115,clearance:.09,sphereRadius:.033,backRadius:.029,labelSize:.014,
+  pointerLength:.125,pointerRadius:.012,pointerDirection:[0,0,-1],
+  normalColor:0x225b91,hoverColor:0xffae35,backColor:0x824ebd,
+  activeColor:0x24d878,flashMs:320,pointerColor:0xffead0
+}
+
+const overlay={transparent:true,depthTest:false,depthWrite:false}
+function labelMaterial(text){
+  const canvas=document.createElement('canvas')
+  canvas.width=512
+  canvas.height=128
+  const ctx=canvas.getContext('2d')
+  ctx.font='bold 82px sans-serif'
+  ctx.textAlign='center'
+  ctx.textBaseline='middle'
+  ctx.lineJoin='round'
+  ctx.lineWidth=14
+  ctx.strokeStyle='#101621'
+  ctx.fillStyle='white'
+  ctx.strokeText(text,256,64,486)
+  ctx.fillText(text,256,64,486)
+  const map=new T.CanvasTexture(canvas)
+  map.colorSpace=T.SRGBColorSpace
+  return new T.MeshBasicMaterial({...overlay,map})
+}
+
+export class RadialMenu {
+  stack=[]
+  slots=[]
+  labels=new Map()
+  ring=new T.Group()
+  tip=new T.Vector3()
+  localTip=new T.Vector3()
+  direction=new T.Vector3()
+  inverse=new T.Quaternion()
+  labelPlane=new T.PlaneGeometry(1,1)
+  facing=new T.Matrix4()
+  sphere=new T.SphereGeometry(1,18,12)
+  constructor(scene,items,onAction,options={}){
+    const c=this.config={...radialDefaults,...options}
+    this.onAction=onAction
+    this.palm=new T.Vector3(...c.palm).normalize()
+    this.forward=new T.Vector3(...c.pointerDirection).normalize()
+    this.openDot=Math.cos(T.MathUtils.degToRad(c.openAngle))
+    this.closeDot=Math.cos(T.MathUtils.degToRad(c.closeAngle))
+    const material=color=>new T.MeshBasicMaterial({...overlay,color})
+    this.colors={
+      normal:material(c.normalColor),back:material(c.backColor),
+      hover:material(c.hoverColor),active:material(c.activeColor)
+    }
+    // A static brightness gradient makes the surface legible without scene lights.
+    const normals=this.sphere.attributes.normal
+    const tint=new T.BufferAttribute(new Float32Array(normals.count*3),3)
+    for(let i=0;i<normals.count;i++){
+      const value=.48+.52*Math.max(0,.8*normals.getZ(i)+.6*normals.getY(i))
+      tint.setXYZ(i,value,value,value)
+    }
+    this.sphere.setAttribute('color',tint)
+    for(const m of Object.values(this.colors)) m.vertexColors=true
+    const cone=new T.ConeGeometry(c.pointerRadius,c.pointerLength,12)
+    cone.translate(0,c.pointerLength/2,0)
+    this.pointer=new T.Mesh(cone,material(c.pointerColor))
+    this.pointerRotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),this.forward)
+    this.pointer.renderOrder=12
+    scene.add(this.ring,this.pointer)
+    this.setItems(items)
+  }
+  get open(){return this.ring.visible}
+  close(){
+    this.ring.visible=this.pointer.visible=false
+    this.stack.length=0
+    this.hover=null
+    this.held=false
+  }
+  setItems(items){
+    this.close()
+    for(const material of this.labels.values()){
+      material.map.dispose()
+      material.dispose()
+    }
+    this.labels.clear()
+    for(const slot of this.slots) this.ring.remove(slot.ball,slot.label)
+    this.slots.length=0
+    this.items=items
+  }
+  dispose(){
+    this.setItems([])
+    this.ring.removeFromParent()
+    this.pointer.removeFromParent()
+    this.pointer.geometry.dispose()
+    this.pointer.material.dispose()
+    this.sphere.dispose()
+    this.labelPlane.dispose()
+    for(const material of Object.values(this.colors)) material.dispose()
+  }
+  layout(){
+    const c=this.config,items=this.stack.at(-1),n=items.length
+    const back=this.stack.length>1
+    // A chord must fit two spheres plus a small gap.
+    const radius=Math.max(c.ringRadius,n>1?(c.sphereRadius+.005)/Math.sin(Math.PI/n):0,
+      back?c.sphereRadius+c.backRadius+.01:0)
+    this.radius=radius
+    this.count=n+Number(back)
+    this.hover=null
+    for(let i=0;i<Math.max(this.count,this.slots.length);i++){
+      let slot=this.slots[i]
+      if(i>=this.count){
+        slot.ball.visible=slot.label.visible=false
+        continue
+      }
+      const item=i<n?items[i]:null
+      const text=item?item.label:'Back'
+      if(!this.labels.has(text)) this.labels.set(text,labelMaterial(text))
+      const material=this.labels.get(text)
+      if(!slot){
+        const ball=new T.Mesh(this.sphere,this.colors.normal)
+        const label=new T.Mesh(this.labelPlane,material)
+        ball.renderOrder=10
+        label.renderOrder=13
+        this.ring.add(ball,label)
+        slot=this.slots[i]={ball,label}
+      }
+      const {ball,label}=slot
+      slot.item=item
+      slot.until=0
+      slot.radius=item?c.sphereRadius:c.backRadius
+      ball.visible=label.visible=true
+      ball.material=item?this.colors.normal:this.colors.back
+      ball.scale.setScalar(slot.radius)
+      if(item){
+        const angle=2*Math.PI*i/n
+        ball.position.set(radius*Math.sin(angle),radius*Math.cos(angle),0)
+      }else ball.position.setScalar(0)
+      label.material=material
+      label.position.copy(ball.position)
+      label.scale.set(c.labelSize*4,c.labelSize,1)
+    }
+  }
+  place(head,anchor,ray){
+    const {ring,pointer,direction,config:c}=this
+    ring.position.setFromMatrixPosition(anchor)
+    ring.position.y+=c.sphereRadius+c.clearance
+    direction.setFromMatrixPosition(head).sub(ring.position)
+    const horizontal=Math.hypot(direction.x,direction.z)
+    const yaw=horizontal>1e-5?Math.atan2(direction.x,direction.z):ring.rotation.y
+    // The bottom-to-head vector has one radius along ring-up. The remainder
+    // points along the face normal, so aim from the center, not the pivot.
+    const distance=direction.length()
+    const elevation=Math.atan2(direction.y,horizontal)
+    const pitch=distance>this.radius
+      ?Math.min(Math.PI/2,Math.asin(this.radius/distance)-elevation)
+      :0
+    ring.rotation.set(pitch,yaw,0,'YXZ')
+    ring.position.add(direction.set(0,this.radius,0).applyQuaternion(ring.quaternion))
+    pointer.position.setFromMatrixPosition(ray)
+    pointer.quaternion.setFromRotationMatrix(ray).multiply(this.pointerRotation)
+    this.tip.copy(this.forward).multiplyScalar(c.pointerLength).applyMatrix4(ray)
+    // Invert the ring's rotation and translation without updating the scene graph.
+    this.localTip.copy(this.tip).sub(ring.position).applyQuaternion(this.inverse.copy(ring.quaternion).invert())
+  }
+  hit(){
+    let best=null,distance=Infinity
+    for(let i=0;i<this.count;i++){
+      const slot=this.slots[i],d=this.localTip.distanceToSquared(slot.ball.position)
+      if(d<=slot.radius**2 && d<distance){
+        best=slot
+        distance=d
+      }
+    }
+    return best
+  }
+  update(head,hands,allowed=true,now=performance.now()){
+    const c=this.config,off=hands[c.offHand],main=hands[c.mainHand]
+    const anchor=off?.gripPose,ray=main?.rayPose
+    if(!allowed || !head || !anchor || !ray){
+      if(this.open) this.close()
+      return false
+    }
+    const up=this.direction.copy(this.palm).transformDirection(anchor).y
+    if(up<(this.open?this.closeDot:this.openDot)){
+      if(this.open) this.close()
+      return false
+    }
+    if(!this.open){
+      this.stack.push(this.items)
+      this.layout()
+      this.ring.visible=this.pointer.visible=true
+      this.held=main.pressed
+    }
+    this.place(head,anchor,ray)
+    const slot=this.hover=this.hit()
+    const press=main.pressed&&!this.held
+    this.held=main.pressed
+    if(press && slot){
+      if(!slot.item || slot.item.children){
+        if(slot.item) this.stack.push(slot.item.children)
+        else this.stack.pop()
+        this.layout()
+        this.place(head,anchor,ray)
+        this.hover=this.hit()
+      }else{
+        slot.until=now+c.flashMs
+        this.onAction(slot.item.action)
+      }
+    }
+    // Aim each plane at the headset position in ring space, keeping ring-up.
+    const eye=this.direction.setFromMatrixPosition(head).sub(this.ring.position).applyQuaternion(this.inverse)
+    const colors=this.colors
+    for(let i=0;i<this.count;i++){
+      const item=this.slots[i]
+      item.label.quaternion.setFromRotationMatrix(this.facing.lookAt(eye,item.label.position,this.ring.up))
+      item.ball.material=now<item.until?colors.active:item===this.hover?colors.hover:item.item?colors.normal:colors.back
+    }
+    return true
+  }
+}
