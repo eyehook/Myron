@@ -8,6 +8,9 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 export class MeshData {
   constructor(parts,node=parts[0],logicalIds=null){
     this.node=node
+    this.symmetry='Off'
+    this.pairs=null
+    this.revision=0
     this.parts=parts
     this.frame=parts[0]
     this.vertices=[]
@@ -96,6 +99,7 @@ export class MeshData {
     this.sync(this.vertices,true)
   }
   sync(changed,initial=false){
+    this.revision++
     const faces=new Set(), affected=new Set(), dirty=new Set()
     for(const v of changed){
       for(const s of v.slots){

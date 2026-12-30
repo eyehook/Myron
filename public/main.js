@@ -2,6 +2,7 @@ import * as T from './three/three.module.min.js'
 import {load} from './files.js'
 import {History} from './edit.js'
 import {menu} from './menu.js'
+import {guides} from './guides.js'
 import {controls} from './input.js'
 import {workspace,rebuild,reset,markers,settings} from './view.js'
 
@@ -89,6 +90,7 @@ setInterval(checkVersion,30000)
 document.addEventListener('visibilitychange',checkVersion)
 renderer.xr.addEventListener('sessionend',checkVersion)
 
+const precisionGuides=guides(workspace)
 const input=controls(app,renderer.xr)
 const vr=document.querySelector('#vr')
 vr.textContent='WebXR unavailable'
@@ -108,6 +110,7 @@ renderer.setAnimationLoop((now,frame)=>{
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now
   workspace.updateMatrixWorld()
+  precisionGuides.update(app.mesh,settings.constraint)
   app.dots?.draw(hands)
   renderer.render(scene,camera)
 })

@@ -26,7 +26,7 @@ The trigger checks the active mesh first. At one distinct position it grabs only
 
 With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. A miss clears the selection, hides vertex markers and sets the Mesh slider to **None**. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
 
-Cyan markers are free, yellow are grab candidates and coral are captured. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss or opening the B-button menu ends a grab at its last valid pose. Release held controls before resuming. The B-button menu temporarily hides the workspace for clear pointing.
+Cyan markers are free. Direct targets are yellow and mirrored targets are blue-violet. During a grab the primary markers turn coral and their partners turn purple. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss or opening the B-button menu ends a grab at its last valid pose. Release held controls before resuming. The B-button menu temporarily hides the workspace for clear pointing.
 
 ### Palm menu
 
@@ -34,11 +34,21 @@ With both controllers tracked, turn your left palm up. Touch a sphere with the *
 
 - **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the cone tip. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Snap** switches grid snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This is the same setting as A and the Grid checkbox.
+- **Symmetry** appears when a mesh is active. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
+- **Constraint** is always available. Choose Free, X, Y, Z, XY, XZ or YZ. This affects all objects until changed, even across selection changes and imports. Double-ended arrows mark allowed grid directions. A two-axis mode also shows a translucent plane.
 - **Settings** opens the B-button panel. Press B to dismiss it.
 
-Creation and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. During ordinary navigation, turning your palm away or losing a required pose closes the ring. The ring waits for grabs and the B-button panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
+Creation and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right cone still works, including submenu navigation and creation at the live tip. Losing pointer or headset tracking hides the cone and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the B-button panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
+
+### Precision editing
+
+The filled radio circle marks the current choice. Picking an option keeps the submenu open. Use Back to combine settings. A new or imported object starts with symmetry Off, and the editor starts with movement Free. Neither choice adds an undo step.
+
+For example, select a cube, choose **Symmetry → X** and **Constraint → XY**, and pull a corner on the right. With the cube aligned to the grid, its partner moves the opposite way in X and the same way in Y. Both keep their original Z. Turn on Snap to place the primary corner on the grid in X and Y. On a rotated mesh, the shared legal direction may be narrower than the displayed global constraint.
+
+In Free mode, wrist rotation still rotates vertices about the grab point. Axis and plane modes use only the tracked controller’s positional displacement, excluding the rotating selection sphere offset. They constrain one-grip object translation too. Two-grip object scaling, workspace manipulation and Add placement are unchanged. Deselecting hides both guides.
 
 ### Moving and scaling objects
 
@@ -83,6 +93,8 @@ const modal = menu.update(headPose, hands, allowed)
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
 
+For a mutually exclusive choice, define each item as `{label, group, value}`. Provide `getOption(group)` and `onOption(group, value)` in the constructor options. The host supplies one current value per group. A press on that value does nothing. Other presses request a change without closing the level. Visible indicators follow host state each frame using cached empty and filled graphics. An optional `available(item)` predicate filters items when a level opens or is revisited. Myron uses the item’s `requiresMesh` flag to omit Symmetry without a selection.
+
 Constructor overrides use the keys in `radialDefaults`.
 
 | Options | Defaults and conventions |
@@ -111,6 +123,22 @@ Defaults in `public/primitives.js` use model units. The local origin is at the b
 Each generator supplies an explicit logical ID for each render slot to `MeshData`. Hard faces have separate normal groups. Smooth surfaces share logical points across UV seams, including both torus wraps and the sphere poles. Each shape owns its gray material. GLB stores standard render attributes and indices. Reimport uses the seam rules below, so internal editor IDs and history do not travel with the file. Blender retained the exported name `Cube.001` in testing. Three.js strips the period when loading that GLB back into Myron (`Cube001`).
 
 Creation is one history entry. Undo first reverses later transforms and vertex edits, then detaches the object and restores the previous selection if it remains available. Redo reattaches the same mesh and selects it. A new edit that clears redo releases detached geometries and materials. Loading a replacement scene releases both live and detached objects.
+
+## Symmetry and constraint implementation
+
+**Pairing.** `public/precision.js` uses a tolerance of 1e-6 in local geometry units. Each mesh owns an integer array indexed by logical vertex ID. A self reference means centerline and -1 means unmatched. Enabling or changing axes hashes negative-side vertices into tolerance-sized cells. Each reflected positive-side point searches the neighboring 27 cells, with an exact distance check. Candidate pairs are taken in order of squared distance, then positive and negative vertex IDs, skipping already reserved entries. This deterministic greedy match can leave ambiguous points unmatched. Dense clusters of coincident points can increase candidate counts. No geometry changes during pairing.
+
+Pairing persists across movement, selection, undo and redo. Turning symmetry Off discards the array. To rebuild after an explicit topology change in future, turn it Off and restore the desired axis. The map is positional at the time of enabling. Missing partners are never synthesized. Creation undo retains the detached mesh and its pairings until redo is discarded.
+
+**Grab ownership.** Only directly targeted positions determine absolute versus relative snapping. Both partners belong to one hand until release. If both are inside, the nearer member drives the pair, with the lower ID winning equal distances. Each frame reflects the primary’s local displacement from its original position and adds it to the original partner position. This includes Free rotation and preserves small initial mismatches. Centerline points stay on the local plane during edits. Unmatched points need no partner. Undo stores actual positions for all changed vertices and never recomputes a reflection.
+
+**Combining spaces.** Let A be the full linear transform from geometry to grid coordinates, including rotated and nonuniformly scaled parents, and e the local symmetry axis. For grid displacement d the reflected displacement is `d − 2 (A e) ((A⁻ᵀ e) · d)`. Project d onto the allowed axes first. If A e includes a blocked component, both sides can move only tangent to the symmetry plane. Centerline vertices also require tangency. Restrict the plane normal A⁻ᵀ e to the allowed axes, normalize it and subtract the displacement along that normal. Relative components below 1e-10 are treated as numerical noise. The projection is cached on the first grab update.
+
+Constrained groups share this translation whenever a nonzero shared direction exists. When a single permitted axis has no legal direction for a pair or centerline point, those rows stay fixed and independent rows can still move. A near-center point is corrected during movement using only permitted directions. If reaching the exact plane would require changing a blocked coordinate, its original tolerance-sized offset remains. Free movement applies the centerline restriction directly in local coordinates.
+
+Single-position snapping rounds the primary target on permitted grid axes. Group and object snapping round relative displacement. For an oblique shared direction, project the intended displacement, round, then project again. The final point can fall between grid intersections. This preserves blocked coordinates and symmetry. The partner is never snapped separately.
+
+**Guides.** `public/guides.js` reuses planes, an outline, lines and arrowheads under the workspace, outside the editable scene. The symmetry plane uses the complete object transform and the maximum absolute local bound on each in-plane axis. The movement guide uses the grid-aligned enclosure of the transformed local box, which can exceed the tight bounds of rotated geometry. Both use red X, green Y and blue Z. Transparent fills do not write depth, and render order separates overlapping guides. Geometry revisions, transforms and mode changes invalidate cached extents. The same resources serve every selection, and `dispose()` releases them on teardown. GLB export includes only the resulting geometry and model transforms.
 
 ## Geometry and limits
 

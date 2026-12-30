@@ -126,12 +126,19 @@ test('fresh presses, nested Back, action flashes, tracking loss and repeated use
   click(1)
   click(0)
   assert.deepEqual(actions,['test.a1b','test.c','test.b1'])
+  step(false)
   main.rayPose=null
-  assert.equal(step(true),false)
-  assert.equal(menu.stack.length,0)
+  assert.equal(step(true),true)
+  assert.equal(menu.stack.length,2)
+  assert.equal(menu.hover,null)
+  assert.equal(menu.pointer.visible,false)
   main.rayPose=ray
   step(true)
-  assert.equal(menu.stack.length,1)
+  assert.equal(menu.pointer.visible,true)
+  assert.equal(menu.stack.length,2)
+  assert.equal(actions.length,3)
+  click(0)
+  assert.equal(actions.length,4)
   const labels=menu.labels.size,slot=menu.slots[0]
   for(let i=0;i<100;i++){
     menu.close()
@@ -220,7 +227,11 @@ test('XR modal routing preserves selection, blocks shortcuts and waits for relea
   buttons[5].pressed=false
   assert.ok(!step()[1].group.visible)
   right.targetRaySpace=null
-  assert.ok(step()[0].group.visible)
+  assert.ok(!step()[0].group.visible)
+  sources.pop()
+  assert.ok(!step()[0].group.visible)
+  sources.push(right)
+  assert.ok(!step()[0].group.visible)
   down()
   right.targetRaySpace=mat().setPosition(3,0,0)
   step()
@@ -262,13 +273,13 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 })
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
-  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Settings'])
+  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Symmetry','Constraint','Settings'])
   assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
-  const previous=settings.snap
+  const previous=settings.snap,previousConstraint=settings.constraint
   settings.snap=false
-  t.after(()=>{workspace.remove(model.scene);workspace.visible=true;settings.snap=previous})
+  t.after(()=>{workspace.remove(model.scene);workspace.visible=true;settings.snap=previous;settings.constraint=previousConstraint})
   const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
   panel.object.visible=false
   const ui={setValue(id,value){settings[id]=value}}
@@ -292,7 +303,11 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   }
   const up=()=>left.gripSpace.makeRotationZ(Math.PI/2)
   up()
-  click(.0996,.1805)
+  click(0,.123) // Constraint is accessible without a mesh
+  click(.09,.31)
+  assert.equal(settings.constraint,'X')
+  click(0,.238)
+  click(.115,.238)
   assert.equal(settings.snap,true)
   assert.equal(step(true).group.visible,false)
   assert.equal(settings.snap,true)
@@ -313,7 +328,13 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   left.gripSpace.identity()
   step()
   up()
-  click(-.0996,.1805)
+  click(.0676,.145)
+  click(.115,.238)
+  assert.equal(app.mesh.symmetry,'X')
+  assert.ok(app.mesh.pairs.every(i=>i>=0))
+  assert.equal(settings.constraint,'X')
+  click(0,.238)
+  click(-.1094,.2735)
   assert.ok(panel.object.visible)
   step()
   buttons[5].pressed=true
@@ -325,4 +346,92 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   history.apply()
   assert.equal(model.meshes.length,0)
   assert.equal(app.mesh,undefined)
+  assert.equal(settings.constraint,'X')
+})
+
+test('radial radio groups use host state, ignore repeats and filter by context',()=>{
+  let value='Free',selected=false
+  const changes=[]
+  const {menu,step,click}=fixture({
+    available:item=>!item.requiresMesh||selected,
+    getToggle:()=>false,
+    getOption:()=>value,
+    onOption:(group,next)=>{changes.push([group,next]);value=next}
+  })
+  menu.setItems(radialItems)
+  step()
+  assert.equal(menu.count,4)
+  assert.equal(menu.slots[2].item.label,'Constraint')
+  click(2)
+  assert.equal(menu.count,8)
+  const [free,x,y]=menu.slots
+  assert.equal(free.label.material,free.on)
+  click(0)
+  assert.deepEqual(changes,[])
+  click(1)
+  step(true)
+  assert.deepEqual(changes,[['constraint','X']])
+  assert.equal(x.label.material,x.on)
+  assert.equal(free.label.material,free.off)
+  value='Y'
+  step()
+  assert.equal(y.label.material,y.on)
+  assert.equal(x.label.material,x.off)
+  click(7)
+  menu.close()
+  selected=true
+  step()
+  assert.equal(menu.count,5)
+  assert.equal(menu.slots[2].item.label,'Symmetry')
+  click(2)
+  assert.equal(menu.count,5)
+  click(3)
+  assert.deepEqual(changes.at(-1),['symmetry','Z'])
+})
+
+test('missing anchor or headset freezes the open ring until full tracking resumes',()=>{
+  const {menu,step,click,head,anchor,off,main}=fixture()
+  step()
+  click(0)
+  const position=menu.ring.position.clone(),rotation=menu.ring.quaternion.clone()
+  off.gripPose=null
+  head.setPosition(2,1,1)
+  assert.ok(step())
+  off.gripPose=anchor.setPosition(.3,0,0)
+  assert.ok(menu.update(null,{left:off,right:main}))
+  near(menu.ring.position,position)
+  assert.ok(menu.ring.quaternion.equals(rotation))
+  assert.equal(menu.stack.length,2)
+  assert.ok(step())
+  assert.ok(menu.ring.position.distanceTo(position)>.1)
+  anchor.identity()
+  assert.equal(step(),false)
+  assert.equal(menu.stack.length,0)
+})
+
+test('occluded anchor keeps live pointer, navigation and fresh presses at the frozen ring',()=>{
+  const {menu,off,anchor,head,step,click,aim,actions}=fixture()
+  off.gripPose=null
+  assert.equal(step(),false)
+  off.gripPose=anchor
+  step()
+  const position=menu.ring.position.clone(),rotation=menu.ring.quaternion.clone()
+  aim(0)
+  step()
+  off.gripPose=null
+  head.setPosition(.3,.5,1)
+  step(true)
+  assert.ok(menu.pointer.visible)
+  assert.equal(menu.stack.length,2)
+  aim(1)
+  step(true)
+  assert.equal(menu.hover,menu.slots[1])
+  assert.deepEqual(actions,[])
+  click(1)
+  assert.deepEqual(actions,['test.a2'])
+  near(menu.tip,menu.ring.localToWorld(menu.slots[1].ball.position.clone()))
+  click(3)
+  assert.equal(menu.stack.length,1)
+  near(menu.ring.position,position)
+  assert.ok(menu.ring.quaternion.equals(rotation))
 })

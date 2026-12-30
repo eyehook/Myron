@@ -1,13 +1,29 @@
 import {Vector3,Matrix4,Matrix3,Box3} from './three/three.module.min.js'
+import {restrict,projection,project} from './precision.js'
 
 const anchor=new Vector3(), tmp=new Vector3(), inverse=new Matrix4(), delta=new Matrix4()
 const bounds=new Box3()
-export function query(mesh,center,radius,result,tolerance=1e-7){
+function partner(mesh,v){
+  const id=mesh.pairs?.[v.id]
+  return id>=0 && id!==v.id?mesh.vertices[id]:null
+}
+
+function secondary(mesh,v,mate,inside,center){
+  if(!mate || !inside.has(mate)) return false
+  const world=mesh.frame.matrixWorld
+  const d=tmp.copy(v.p).applyMatrix4(world).distanceToSquared(center)
+  const other=tmp.copy(mate.p).applyMatrix4(world).distanceToSquared(center)
+  return d===other?v.id>mate.id:d>other
+}
+
+export function query(mesh,center,radius,result,tolerance=1e-7,mirrored){
+  mirrored?.clear()
   result.clear()
   // MeshData stores vertices in ascending, stable ID order.
   let first,group=false
   for(const v of mesh.vertices){
     if(v.owner || tmp.copy(v.p).applyMatrix4(mesh.frame.matrixWorld).distanceToSquared(center)>radius*radius) continue
+    if(mesh.pairs && partner(mesh,v)?.owner) continue
     first??=v
     if(!group && v.p.distanceToSquared(first.p)>tolerance*tolerance) group=true
     result.add(v)
@@ -15,6 +31,10 @@ export function query(mesh,center,radius,result,tolerance=1e-7){
   if(!group && result.size>1){
     result.clear()
     result.add(first)
+  }
+  if(mirrored && mesh.pairs) for(const v of result){
+    const mate=partner(mesh,v)
+    if(mate && !secondary(mesh,v,mate,result,center)) mirrored.add(mate)
   }
 }
 
@@ -57,7 +77,8 @@ function restore(node,state){
 
 // One history entry spans any number of one- and two-hand phases.
 class ObjectGrip {
-  constructor(mesh){
+  constructor(mesh,mode){
+    this.mode=mode
     this.mesh=mesh
     this.node=mesh.node
     this.before=transform(this.node)
@@ -92,6 +113,8 @@ class ObjectGrip {
     if(!b){
       // Linear parts only: displacement vectors have no translation component.
       tmp.subVectors(a.position,this.origin).applyMatrix3(linear.setFromMatrix4(this.toModel))
+      restrict(tmp,this.mode)
+      if(this.mode!=='Free' && tmp.lengthSq()<1e-24) tmp.setScalar(0)
       if(step) snap(tmp,step)
       tmp.applyMatrix3(linear.setFromMatrix4(this.toParent))
       node.position.addVectors(start.position,tmp)
@@ -122,6 +145,14 @@ class ObjectGrip {
 }
 const linear=new Matrix3()
 
+function writePosition(mesh,row,p,changed){
+  const v=mesh.vertices[row.id]
+  if(!v.p.equals(p)){
+    v.p.copy(p)
+    changed.push(v)
+  }
+}
+
 export class History {
   past=[]
   future=[]
@@ -139,8 +170,8 @@ export class History {
     this.discardFuture()
     this.past.push(op)
   }
-  beginGrip(mesh){
-    if(!this.locked) this.grip=mesh?new ObjectGrip(mesh):{workspace:true}
+  beginGrip(mesh,mode='Free'){
+    if(!this.locked) this.grip=mesh?new ObjectGrip(mesh,mode):{workspace:true}
   }
   endGrip(){
     const grip=this.grip
@@ -150,45 +181,93 @@ export class History {
     if(node.position.equals(before.position) && node.scale.equals(before.scale)) return
     this.record({node,before,after:transform(node)})
   }
-  begin(mesh,hand){
+  begin(mesh,hand,mode='Free'){
     if(this.grip) return
-    const rows=[]
-    for(const v of hand.inside) if(!v.owner){
+    const rows=[],primaries=[]
+    const center=new Vector3().setFromMatrixPosition(hand.pose)
+    function capture(v,mirrored){
       v.owner=hand
-      rows.push({id:v.id,before:v.p.clone()})
+      v.mirrored=mirrored
+      const row={id:v.id,before:v.p.clone()}
+      rows.push(row)
+      return row
+    }
+    let direct=0
+    for(const v of hand.inside){
+      const mate=partner(mesh,v)
+      if(v.owner || mate?.owner || secondary(mesh,v,mate,hand.inside,center)) continue
+      const row=capture(v,false)
+      direct++
+      if(mate){
+        if(hand.inside.has(mate)) direct++
+        row.mirror=capture(mate,true)
+      }
+      row.center=mesh.pairs?.[v.id]===v.id
+      primaries.push(row)
     }
     if(!rows.length) return
     this.active++
-    hand.grab={mesh,rows,start:hand.pose.clone(),changed:[]}
+    const axis=mesh.pairs?mesh.symmetry.toLowerCase():null
+    hand.grab={mesh,rows,primaries,axis,mode,group:direct>1,start:hand.pose.clone(),
+      origin:hand.position?.clone()??center,changed:[]}
   }
   move(hand,workspace,step){
-    const {mesh,rows,start,changed}=hand.grab
+    const grab=hand.grab
+    const {mesh,primaries,start,changed,group,mode,axis}=grab
     const world=mesh.frame.matrixWorld
-    delta.copy(hand.pose).multiply(inverse.copy(start).invert())
-    if(step && rows.length>1){
-      // Quantize anchor displacement in workspace coordinates, leaving rotation intact.
-      inverse.copy(workspace.matrixWorld).invert()
-      tmp.setFromMatrixPosition(hand.pose).applyMatrix4(inverse)
-      anchor.setFromMatrixPosition(start).applyMatrix4(inverse)
-      snap(tmp.sub(anchor),step).add(anchor).applyMatrix4(workspace.matrixWorld)
-      tmp.sub(anchor.setFromMatrixPosition(hand.pose))
-      const e=delta.elements
-      e[12]+=tmp.x
-      e[13]+=tmp.y
-      e[14]+=tmp.z
+    const space=grab.space??=projection(grab,workspace)
+    const {toModel,localToModel,toLocal,normal,correction}=space
+    const free=mode==='Free'
+    if(free){
+      delta.copy(hand.pose).multiply(inverse.copy(start).invert())
+      if(step && group){
+        tmp.setFromMatrixPosition(hand.pose).applyMatrix4(toModel)
+        anchor.setFromMatrixPosition(start).applyMatrix4(toModel)
+        snap(tmp.sub(anchor),step).add(anchor).applyMatrix4(workspace.matrixWorld)
+        tmp.sub(anchor.setFromMatrixPosition(hand.pose))
+        const e=delta.elements
+        e[12]+=tmp.x
+        e[13]+=tmp.y
+        e[14]+=tmp.z
+      }
+      delta.premultiply(inverse.copy(world).invert()).multiply(world)
+    }else{
+      // Use the tracked origin, excluding the rotating selection-tip offset.
+      if(hand.position) tmp.copy(hand.position)
+      else tmp.setFromMatrixPosition(hand.pose)
+      tmp.sub(grab.origin).applyMatrix3(linear.setFromMatrix4(toModel))
+      project(tmp,mode,normal)
+      if(step){
+        if(group) snap(tmp,step)
+        else{
+          anchor.copy(primaries[0].before).applyMatrix4(localToModel)
+          snap(tmp.add(anchor),step).sub(anchor)
+        }
+        project(tmp,mode,normal)
+      }
+      anchor.copy(tmp).applyMatrix3(toLocal)
     }
-    delta.premultiply(inverse.copy(world).invert()).multiply(world)
     changed.length=0
-    for(const row of rows){
-      const v=mesh.vertices[row.id]
-      tmp.copy(row.before).applyMatrix4(delta)
-      if(step && rows.length===1){
-        tmp.applyMatrix4(world).applyMatrix4(inverse.copy(workspace.matrixWorld).invert())
-        snap(tmp,step).applyMatrix4(workspace.matrixWorld).applyMatrix4(inverse.copy(world).invert())
-      }else if(tmp.distanceToSquared(row.before)<1e-24) tmp.copy(row.before)
-      if(!v.p.equals(tmp)){
-        v.p.copy(tmp)
-        changed.push(v)
+    for(const row of primaries){
+      if(row.fixed) continue
+      if(free){
+        tmp.copy(row.before).applyMatrix4(delta)
+        if(step && !group){
+          tmp.applyMatrix4(localToModel)
+          snap(tmp,step).applyMatrix4(workspace.matrixWorld).applyMatrix4(inverse.copy(world).invert())
+        }
+      }else tmp.addVectors(row.before,anchor)
+      if(tmp.distanceToSquared(row.before)<1e-24) tmp.copy(row.before)
+      else if(row.center){
+        if(free) tmp[axis]=0
+        else if(correction) tmp.addScaledVector(correction,-tmp[axis])
+      }
+      writePosition(mesh,row,tmp,changed)
+      if(row.mirror){
+        tmp.sub(row.before)
+        tmp[axis]*=-1
+        tmp.add(row.mirror.before)
+        writePosition(mesh,row.mirror,tmp,changed)
       }
     }
     if(changed.length) mesh.sync(changed)
@@ -201,6 +280,7 @@ export class History {
     const edits=rows.filter(row=>{
       const v=mesh.vertices[row.id]
       v.owner=null
+      v.mirrored=false
       row.after=v.p.clone()
       return !row.after.equals(row.before)
     })

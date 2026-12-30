@@ -1,6 +1,6 @@
 import * as T from './three/three.module.min.js'
 export const steps=[.01,.025,.05,.1,.25,.5,1]
-export const settings={step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,left:35,right:35}
+export const settings={constraint:'Free',step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,left:35,right:35}
 export const limits=[5,200]
 export const workspace=new T.Group(),grid=new T.Group()
 workspace.add(grid)
@@ -99,7 +99,9 @@ export function markers(scene,mesh){
       matrix.makeScale(r,r,r)
       const left=hands[0].inside,right=hands[1].inside
       for(const v of mesh.vertices){
-        const state=v.owner?0xff526b:(left.has(v)||right.has(v))?0xffdc51:0x68f6ff
+        const mirrorLeft=hands[0].mirrored?.has(v),mirrorRight=hands[1].mirrored?.has(v)
+        const direct=(left.has(v)&&!mirrorLeft)||(right.has(v)&&!mirrorRight)
+        const state=v.owner?(v.mirrored?0xd98aff:0xff526b):direct?0xffdc51:(mirrorLeft||mirrorRight)?0x8495ff:0x68f6ff
         if(!initialized||state!==v.color){
           dots.setColorAt(v.id,color.setHex(state))
           colors=true

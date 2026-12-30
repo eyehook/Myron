@@ -3,10 +3,14 @@ import {RadialMenu} from './radial.js'
 import {primitives,addPrimitive} from './primitives.js'
 import {query,meshAt} from './edit.js'
 import {workspace,settings,limits,manipulate} from './view.js'
+import {setSymmetry,symmetryModes,constraints} from './precision.js'
 
+const options=(group,values)=>values.map(value=>({label:value,group,value}))
 export const radialItems=[
   {label:'Add',children:Object.keys(primitives).map(label=>({label,action:label}))},
   {label:'Snap',toggle:'snap'},
+  {label:'Symmetry',requiresMesh:true,children:options('symmetry',symmetryModes)},
+  {label:'Constraint',children:options('constraint',constraints)},
   {label:'Settings',action:'settings'}
 ]
 
@@ -22,7 +26,7 @@ function controller(scene,side){
   group.add(ball,beam,tip)
   scene.add(group)
   group.visible=false
-  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,beam,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),direction:new T.Vector3(),radius:settings[side]}
+  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,beam,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),mirrored:new Set(),direction:new T.Vector3(),radius:settings[side]}
 }
 function validPose(pose){
   return pose && !pose.emulatedPosition && pose.transform.matrix.every(Number.isFinite)
@@ -39,6 +43,12 @@ export function controls(app,xr){
       radial.dismiss()
     }
   },{
+    available:item=>!item.requiresMesh || !!app.mesh,
+    getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
+    onOption:(group,value)=>{
+      if(group==='symmetry') setSymmetry(app.mesh,value)
+      else settings.constraint=value
+    },
     getToggle:id=>settings[id],
     onToggle:(id,value)=>ui.setValue(id,value)
   })
@@ -50,6 +60,7 @@ export function controls(app,xr){
   function clear(h){
     app.history.end(h)
     h.inside.clear()
+    h.mirrored.clear()
     h.group.visible=false
     h.ready=h.grip=false
     panel.removePointer(h.side)
@@ -93,9 +104,10 @@ export function controls(app,xr){
       for(const s of sources) if(s.handedness===h.side && s.gamepad && !s.hand) source=s
       const pose=source && tracking && frame.getPose(source.targetRaySpace,ref)
       if(source!==h.source){
-        radial.close()
         if(h.group.visible) clear(h)
         h.source=source
+        // Treat a controller replacement as a tracking gap, even on a hot swap.
+        if(radial.open) continue
       }
       if(!validPose(pose) || frame.session.visibilityState!=='visible'){
         if(h.group.visible) clear(h)
@@ -115,6 +127,7 @@ export function controls(app,xr){
       for(const h of hands){
         h.group.visible=false
         h.inside.clear()
+        h.mirrored.clear()
         h.ready=h.grip=false
         h.waitAxis=true
       }
@@ -161,11 +174,14 @@ export function controls(app,xr){
         }
         const radius=settings[h.side]/1000
         h.ball.scale.setScalar(radius)
-        if(app.mesh && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside)
-        else h.inside.clear()
+        if(app.mesh && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
+        else{
+          h.inside.clear()
+          h.mirrored.clear()
+        }
         if(trigger&&!h.trigger&&!app.history.grip){
           if(h.inside.size){
-            app.history.begin(app.mesh,h)
+            app.history.begin(app.mesh,h,settings.constraint)
             h.inside.clear()
           }else if(!app.history.active){
             const index=meshAt(app.model.meshes,h.point)
@@ -187,7 +203,7 @@ export function controls(app,xr){
       history.endGrip()
       manipulate()
     }else{
-      if(!history.grip) history.beginGrip(app.mesh)
+      if(!history.grip) history.beginGrip(app.mesh,settings.constraint)
       if(history.grip.workspace) manipulate(a,b||undefined)
       else history.grip.move(a,b,workspace,settings.snap?settings.step:0)
     }

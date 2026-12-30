@@ -10,7 +10,7 @@ export const radialDefaults={
 }
 
 const overlay={transparent:true,depthTest:false,depthWrite:false}
-function labelMaterial(text,toggle){
+function labelMaterial(text,toggle,radio){
   const canvas=document.createElement('canvas')
   canvas.width=512
   canvas.height=toggle===undefined?128:256
@@ -24,7 +24,21 @@ function labelMaterial(text,toggle){
   ctx.fillStyle='white'
   ctx.strokeText(text,256,64,486)
   ctx.fillText(text,256,64,486)
-  if(toggle!==undefined){
+  if(radio){
+    ctx.beginPath()
+    ctx.arc(256,187,52,0,Math.PI*2)
+    ctx.fillStyle='#111c2a'
+    ctx.fill()
+    ctx.strokeStyle='white'
+    ctx.lineWidth=8
+    ctx.stroke()
+    if(toggle){
+      ctx.beginPath()
+      ctx.arc(256,187,30,0,Math.PI*2)
+      ctx.fillStyle='white'
+      ctx.fill()
+    }
+  }else if(toggle!==undefined){
     ctx.beginPath()
     ctx.roundRect(134,132,244,110,55)
     ctx.fillStyle=toggle?'#078454':'#384151'
@@ -59,6 +73,9 @@ export class RadialMenu {
     this.onAction=onAction
     this.getToggle=options.getToggle
     this.onToggle=options.onToggle
+    this.getOption=options.getOption
+    this.onOption=options.onOption
+    this.available=options.available
     this.palm=new T.Vector3(...c.palm).normalize()
     this.forward=new T.Vector3(...c.pointerDirection).normalize()
     this.openDot=Math.cos(T.MathUtils.degToRad(c.openAngle))
@@ -118,13 +135,15 @@ export class RadialMenu {
     this.labelPlane.dispose()
     for(const material of Object.values(this.colors)) material.dispose()
   }
-  material(text,value){
-    const key=JSON.stringify([text,value])
-    if(!this.labels.has(key)) this.labels.set(key,labelMaterial(text,value))
+  material(text,value,radio){
+    const key=JSON.stringify([text,value,radio])
+    if(!this.labels.has(key)) this.labels.set(key,labelMaterial(text,value,radio))
     return this.labels.get(key)
   }
   layout(){
-    const c=this.config,items=this.stack.at(-1),n=items.length
+    const c=this.config,level=this.stack.at(-1)
+    const items=this.available?level.filter(this.available):level
+    const n=items.length
     const back=this.stack.length>1
     // A chord must fit two spheres plus a small gap.
     const radius=Math.max(c.ringRadius,n>1?(c.sphereRadius+.005)/Math.sin(Math.PI/n):0,
@@ -140,8 +159,9 @@ export class RadialMenu {
       }
       const item=i<n?items[i]:null
       const text=item?item.label:'Back'
-      const toggle=item?.toggle!==undefined
-      const material=this.material(text,toggle?false:undefined)
+      const radio=item?.group!==undefined
+      const indicator=radio || item?.toggle!==undefined
+      const material=this.material(text,indicator?false:undefined,radio)
       if(!slot){
         const ball=new T.Mesh(this.sphere,this.colors.normal)
         const label=new T.Mesh(this.labelPlane,material)
@@ -152,7 +172,7 @@ export class RadialMenu {
       }
       const {ball,label}=slot
       slot.off=material
-      slot.on=toggle?this.material(text,true):null
+      slot.on=indicator?this.material(text,true,radio):null
       slot.item=item
       slot.until=0
       slot.radius=item?c.sphereRadius:c.backRadius
@@ -165,11 +185,11 @@ export class RadialMenu {
       }else ball.position.setScalar(0)
       label.material=material
       label.position.copy(ball.position)
-      label.scale.set(c.labelSize*4,c.labelSize*(toggle?2:1),1)
+      label.scale.set(c.labelSize*4,c.labelSize*(indicator?2:1),1)
     }
   }
-  place(head,anchor,ray){
-    const {ring,pointer,direction,config:c}=this
+  placeRing(head,anchor){
+    const {ring,direction,config:c}=this
     ring.position.setFromMatrixPosition(anchor)
     ring.position.y+=c.sphereRadius+c.clearance
     direction.setFromMatrixPosition(head).sub(ring.position)
@@ -184,6 +204,11 @@ export class RadialMenu {
       :0
     ring.rotation.set(pitch,yaw,0,'YXZ')
     ring.position.add(direction.set(0,this.radius,0).applyQuaternion(ring.quaternion))
+  }
+  place(head,anchor,ray){
+    // Occlusion freezes only the ring. Continue using the live pointer pose.
+    if(anchor) this.placeRing(head,anchor)
+    const {ring,pointer,config:c}=this
     pointer.position.setFromMatrixPosition(ray)
     pointer.quaternion.setFromRotationMatrix(ray).multiply(this.pointerRotation)
     this.tip.copy(this.forward).multiplyScalar(c.pointerLength).applyMatrix4(ray)
@@ -206,20 +231,36 @@ export class RadialMenu {
     const anchor=off?.gripPose,ray=main?.rayPose
     const up=anchor?this.direction.copy(this.palm).transformDirection(anchor).y:null
     if(this.suppressed && up!==null && up<this.openDot) this.suppressed=false
-    if(this.suppressed || !allowed || !head || !anchor || !ray){
+    if(this.suppressed || !allowed){
       if(this.open) this.close()
       return false
     }
-    if(up<(this.open?this.closeDot:this.openDot)){
+    if(!anchor && !this.open) return false
+    if(!head || !ray){
+      // Preserve the last complete pose and level, but never hit-test stale input.
+      if(this.open && this.pointer.visible){
+        this.pointer.visible=false
+        this.hover=null
+        this.held=true
+        for(let i=0;i<this.count;i++){
+          const slot=this.slots[i]
+          slot.until=0
+          slot.ball.material=slot.item?this.colors.normal:this.colors.back
+        }
+      }
+      return this.open
+    }
+    if(anchor && up<(this.open?this.closeDot:this.openDot)){
       if(this.open) this.close()
       return false
     }
     if(!this.open){
       this.stack.push(this.items)
       this.layout()
-      this.ring.visible=this.pointer.visible=true
+      this.ring.visible=true
       this.held=main.pressed
     }
+    this.pointer.visible=true
     this.place(head,anchor,ray)
     const slot=this.hover=this.hit()
     const press=main.pressed&&!this.held
@@ -231,6 +272,9 @@ export class RadialMenu {
         this.layout()
         this.place(head,anchor,ray)
         this.hover=this.hit()
+      }else if(slot.item.group!==undefined){
+        const {group,value}=slot.item
+        if(this.getOption(group)!==value) this.onOption(group,value)
       }else if(slot.on){
         const id=slot.item.toggle
         this.onToggle(id,!this.getToggle(id))
@@ -246,7 +290,9 @@ export class RadialMenu {
     for(let i=0;i<this.count;i++){
       const item=this.slots[i]
       if(item.on){
-        const material=this.getToggle(item.item.toggle)?item.on:item.off
+        const {group,value,toggle}=item.item
+        const selected=group!==undefined?this.getOption(group)===value:this.getToggle(toggle)
+        const material=selected?item.on:item.off
         if(item.label.material!==material) item.label.material=material
       }
       item.label.quaternion.setFromRotationMatrix(this.facing.lookAt(eye,item.label.position,this.ring.up))
