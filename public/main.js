@@ -26,6 +26,7 @@ rebuild()
 const app={scene,history:new History(),
   install(model,name){
     if(this.model){
+      this.history.discardFuture()
       workspace.remove(this.model.scene)
       this.model.scene.traverse(o=>{
         o.geometry?.dispose()
@@ -37,13 +38,17 @@ const app={scene,history:new History(),
     }
     this.model=model
     this.name=name
-    this.names=model.meshes.map((m,i)=>(i+1)+' · '+(m.frame.name||'Mesh'))
     this.history=new History()
     workspace.add(model.scene)
     this.reset()
-    this.activate(-1)
-    this.display()
+    this.refreshMeshes()
+  },
+  refreshMeshes(active){
+    const meshes=this.model.meshes
+    this.names=meshes.map((m,i)=>(i+1)+' · '+(m.node.name||m.frame.name||'Mesh'))
     this.menu.update()
+    this.activate(meshes.indexOf(active))
+    this.display()
   },
   reset(){reset(this.model.scene,this.viewer)},
   activate(i){

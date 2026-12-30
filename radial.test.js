@@ -3,13 +3,13 @@ import assert from 'node:assert/strict'
 import * as T from './public/three/three.module.min.js'
 import {RadialMenu} from './public/radial.js'
 import {testMenu} from './public/radial-demo.js'
-import {controls} from './public/input.js'
+import {controls,radialItems} from './public/input.js'
 import {History} from './public/edit.js'
 import {load} from './public/files.js'
-import {workspace} from './public/view.js'
+import {workspace,settings} from './public/view.js'
 
 // Only the canvas paint calls need a stand-in for Node.
-globalThis.document={createElement:()=>({getContext:()=>({strokeText(){},fillText(){}})})}
+globalThis.document={createElement:()=>({getContext:()=>({strokeText(){},fillText(){},beginPath(){},roundRect(){},arc(){},fill(){},stroke(){}})})}
 const mat=()=>new T.Matrix4()
 const vec=(...args)=>new T.Vector3(...args)
 const near=(a,b)=>assert.ok(a.distanceTo(b)<1e-7)
@@ -227,4 +227,102 @@ test('XR modal routing preserves selection, blocks shortcuts and waits for relea
   buttons[1].pressed=true
   step()
   assert.ok(history.locked)
+})
+
+test('external toggles change cached graphics and dismiss requires palm reset',()=>{
+  let enabled=false
+  const requests=[]
+  const {menu,step,click,anchor}=fixture({
+    getToggle:()=>enabled,
+    onToggle:(id,value)=>requests.push([id,value])
+  })
+  menu.setItems([{label:'Lights',toggle:'light'}])
+  step()
+  const slot=menu.slots[0],off=slot.label.material
+  click(0)
+  step(true)
+  assert.deepEqual(requests,[['light',true]])
+  assert.equal(slot.label.material,off)
+  enabled=true
+  step()
+  assert.notEqual(slot.label.material,off)
+  click(0)
+  assert.deepEqual(requests[1],['light',false])
+  menu.dismiss()
+  assert.equal(menu.stack.length,0)
+  assert.equal(menu.hover,null)
+  assert.equal(step(),false)
+  anchor.identity()
+  step()
+  enabled=false
+  anchor.makeRotationZ(Math.PI/2)
+  assert.ok(step())
+  assert.equal(slot.label.material,off)
+  assert.equal(menu.labels.size,2)
+})
+
+test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
+  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Settings'])
+  assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
+  const model=await load('Empty'),history=new History()
+  workspace.add(model.scene)
+  const previous=settings.snap
+  settings.snap=false
+  t.after(()=>{workspace.remove(model.scene);workspace.visible=true;settings.snap=previous})
+  const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
+  panel.object.visible=false
+  const ui={setValue(id,value){settings[id]=value}}
+  const app={model,history,scene:new T.Scene(),reset(){},menu:{panel,ui},
+    refreshMeshes(mesh){this.mesh=mesh},activate(){assert.fail('trigger leaked')}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){},getCamera:()=>new T.Camera()})
+  const sources=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat(),
+    gamepad:{axes:[],buttons:Array.from({length:6},()=>({pressed:false}))}}))
+  const [left,right]=sources,buttons=right.gamepad.buttons
+  const pose=m=>({transform:{matrix:m.elements}})
+  const frame={session:{inputSources:sources,visibilityState:'visible'},getPose:pose,
+    getViewerPose:()=>pose(mat().setPosition(0,.238,.6))}
+  function step(pressed=false){
+    buttons[0].pressed=pressed
+    return tick(frame,.01)[1]
+  }
+  function click(x,y){
+    right.targetRaySpace.setPosition(x,y,.125)
+    step()
+    step(true)
+  }
+  const up=()=>left.gripSpace.makeRotationZ(Math.PI/2)
+  up()
+  click(.0996,.1805)
+  assert.equal(settings.snap,true)
+  assert.equal(step(true).group.visible,false)
+  assert.equal(settings.snap,true)
+  click(0,.353)
+  click(0,.238) // Back
+  click(0,.353)
+  click(.012,.353) // tip inside Cube, off center
+  assert.equal(app.mesh.node.name,'Cube')
+  near(app.mesh.node.position,vec(0,.4,0))
+  assert.ok(step(true).group.visible)
+  assert.ok(!history.locked)
+  assert.equal(history.past.length,1)
+  step()
+  buttons[4].pressed=true
+  step()
+  assert.equal(settings.snap,false)
+  buttons[4].pressed=false
+  left.gripSpace.identity()
+  step()
+  up()
+  click(-.0996,.1805)
+  assert.ok(panel.object.visible)
+  step()
+  buttons[5].pressed=true
+  step()
+  buttons[5].pressed=false
+  assert.ok(!panel.object.visible)
+  assert.ok(step().group.visible)
+  assert.equal(history.past.length,1)
+  history.apply()
+  assert.equal(model.meshes.length,0)
+  assert.equal(app.mesh,undefined)
 })

@@ -1,8 +1,14 @@
 import * as T from './three/three.module.min.js'
 import {RadialMenu} from './radial.js'
-import {testMenu} from './radial-demo.js'
+import {primitives,addPrimitive} from './primitives.js'
 import {query,meshAt} from './edit.js'
 import {workspace,settings,limits,manipulate} from './view.js'
+
+export const radialItems=[
+  {label:'Add',children:Object.keys(primitives).map(label=>({label,action:label}))},
+  {label:'Snap',toggle:'snap'},
+  {label:'Settings',action:'settings'}
+]
 
 function controller(scene,side){
   const group=new T.Group()
@@ -23,8 +29,19 @@ function validPose(pose){
 }
 
 export function controls(app,xr){
-  const radial=new RadialMenu(app.scene,testMenu,id=>console.log(id))
   const {panel,ui}=app.menu
+  const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
+    if(id==='settings'){
+      radial.dismiss()
+      toggle()
+    }else{
+      addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
+      radial.dismiss()
+    }
+  },{
+    getToggle:id=>settings[id],
+    onToggle:(id,value)=>ui.setValue(id,value)
+  })
   const hands=['left','right'].map(side=>controller(app.scene,side))
   const [left,right]=hands
   const bySide={left,right}

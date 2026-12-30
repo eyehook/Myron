@@ -6,7 +6,7 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts,node=parts[0]){
+  constructor(parts,node=parts[0],logicalIds=null){
     this.node=node
     this.parts=parts
     this.frame=parts[0]
@@ -15,7 +15,8 @@ export class MeshData {
     this.edges=new Map()
     const slots=[], faces=[], directed=new Map(), seams=new Map()
     for(const mesh of parts){
-      const g=mesh.geometry=mesh.geometry.clone()
+      if(!logicalIds) mesh.geometry=mesh.geometry.clone()
+      const g=mesh.geometry
       const pos=g.attributes.position
       const positions=[]
       for(let i=0;i<pos.count;i++) positions.push(...vec().fromBufferAttribute(pos,i).toArray())
@@ -27,7 +28,7 @@ export class MeshData {
         const n=vec().fromBufferAttribute(g.attributes.normal,i)
         normals.push(...n.toArray())
         const p=vec().fromBufferAttribute(pos,i)
-        slots.push({g,i,p,n,key:key(p),parent:base+i})
+        slots.push({g,i,p,n,key:logicalIds?null:key(p),parent:base+i})
       }
       g.setAttribute('normal',new Float32BufferAttribute(normals,3))
       if(g.attributes.tangent && g.attributes.uv) g.setAttribute('tangent',new BufferAttribute(new Float32Array(pos.count*4),4))
@@ -35,8 +36,10 @@ export class MeshData {
         const f=[0,1,2].map(j=>base+g.index.getX(i+j))
         faces.push(f)
         for(let j=0;j<3;j++){
-          const a=f[j], b=f[(j+1)%3], k=edge(a,b)
+          const a=f[j], b=f[(j+1)%3]
           slots[a].used=true
+          if(logicalIds) continue
+          const k=edge(a,b)
           if(directed.has(k)) directed.set(k,null)
           else directed.set(k,[a,b])
         }
@@ -61,7 +64,7 @@ export class MeshData {
     const groups=new Map()
     for(const [i,s] of slots.entries()){
       if(!s.used) continue
-      const id=root(i)
+      const id=logicalIds?logicalIds[i]:root(i)
       if(!groups.has(id)){
         const v={id:this.vertices.length,p:s.p.clone(),slots:[],fans:[],faces:new Set(),neighbors:new Set()}
         groups.set(id,v)

@@ -40,7 +40,7 @@ export function meshAt(meshes,point){
   return best
 }
 
-function snap(point,step){
+export function snap(point,step){
   return point.divideScalar(step).round().multiplyScalar(step)
 }
 
@@ -128,6 +128,17 @@ export class History {
   active=0
   grip=null
   get locked(){return !!(this.active || this.grip)}
+  discardFuture(){
+    for(const op of this.future) if(op.created){
+      op.created.node.geometry.dispose()
+      op.created.node.material.dispose()
+    }
+    this.future.length=0
+  }
+  record(op){
+    this.discardFuture()
+    this.past.push(op)
+  }
   beginGrip(mesh){
     if(!this.locked) this.grip=mesh?new ObjectGrip(mesh):{workspace:true}
   }
@@ -137,8 +148,7 @@ export class History {
     if(!grip?.node) return
     const {node,before}=grip
     if(node.position.equals(before.position) && node.scale.equals(before.scale)) return
-    this.past.push({node,before,after:transform(node)})
-    this.future.length=0
+    this.record({node,before,after:transform(node)})
   }
   begin(mesh,hand){
     if(this.grip) return
@@ -195,15 +205,15 @@ export class History {
       return !row.after.equals(row.before)
     })
     if(edits.length){
-      this.past.push({mesh,edits})
-      this.future.length=0
+      this.record({mesh,edits})
     }
   }
   apply(redo=false){
     if(this.locked) return
     const op=(redo?this.future:this.past).pop()
     if(!op) return
-    if(op.node) restore(op.node,redo?op.after:op.before)
+    if(op.created) op.setPresent(redo)
+    else if(op.node) restore(op.node,redo?op.after:op.before)
     else op.mesh.sync(op.edits.map(row=>{
       const v=op.mesh.vertices[row.id]
       v.p.copy(redo?row.after:row.before)

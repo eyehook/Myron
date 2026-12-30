@@ -16,7 +16,7 @@ export function menu(app){
     }}
   }
   const mm={min:limits[0],max:limits[1],step:1}
-  const builtin=Object.keys(samples)
+  const builtin=['Empty',...Object.keys(samples)]
   const short=s=>s.length>39?s.slice(0,18)+'…'+s.slice(-18):s
   let busy=false
   function status(message){
@@ -67,7 +67,7 @@ export function menu(app){
   panel.object.visible=false
   app.scene.add(panel.object)
   return {ui,panel,refresh,update(){
-    ui.update('active',{values:[-1,...app.names.map((_,i)=>i)],value:-1},{silent:true})
+    ui.update('active',{enabled:app.names.length>0,values:[-1,...app.names.map((_,i)=>i)],value:-1},{silent:true})
     ui.update('current',{label:short(app.name+' · '+app.names.length+' mesh(es)')})
   }}
 }

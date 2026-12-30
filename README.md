@@ -28,11 +28,17 @@ With no available vertices, press inside a mesh’s local bounding box to activa
 
 Cyan markers are free, yellow are grab candidates and coral are captured. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss or opening the B-button menu ends a grab at its last valid pose. Release held controls before resuming. The B-button menu temporarily hides the workspace for clear pointing.
 
-### Palm menu demo
+### Palm menu
 
-Turn your left palm up with both controllers tracked. Touch a sphere with the **tip** of the right cone. Gold means the tip is inside. Pull the right trigger once to enter a submenu or run an action. Try **Menu A → Menu A1 → Action A1a**. Actions flash green, log an ID such as `test.a1a` in the browser console and leave the level open. The purple **Back** sphere returns one level. Turn your palm away to close. Reopening starts at the root.
+With both controllers tracked, turn your left palm up. Touch a sphere with the **tip** of the right cone. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** sphere returns to the root.
 
-The demo has no modeling commands. The B-button menu remains the editor menu. The palm menu waits for grabs and the B-button menu to finish. While it is visible the model stays in view and editor controller input is suspended. After dismissal, release held buttons and center deflected sticks before resuming. Losing a required pose closes the ring.
+- **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the cone tip. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
+- **Snap** switches grid snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This is the same setting as A and the Grid checkbox.
+- **Settings** opens the B-button panel. Press B to dismiss it.
+
+Creation and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. During ordinary navigation, turning your palm away or losing a required pose closes the ring. The ring waits for grabs and the B-button panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
+
+To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
 ### Moving and scaling objects
 
@@ -44,7 +50,7 @@ Add or release a hand to switch between moving and scaling. Each switch establis
 
 ## Models and settings
 
-- **Files** — Slide Model to choose Cube, Plane, Sphere, Cylinder or a server file. Place self-contained GLBs in `imports/`, refresh, select and press Import selected. Loading replaces the current model and clears history. Export first to keep changes. Export GLB writes the whole model to `exports/name_edited.glb`, then `name_edited_1.glb` and so on. The status shows the result. The server creates both directories. Model files are ignored by Git.
+- **Files** — Slide Model to choose Empty, Cube, Plane, Sphere, Cylinder or a server file. Place self-contained GLBs in `imports/`, refresh, select and press Import selected. Loading replaces the current model and clears history. Export first to keep changes. Export GLB writes the whole model to `exports/name_edited.glb`, then `name_edited_1.glb` and so on. The status shows the result. The server creates both directories. Model files are ignored by Git.
 - **Mesh** — Choose **None** or select the active mesh by number and name. Switch between solid and wireframe, hide markers or adjust marker radius in millimetres.
 - **Tools** — Set each sphere radius independently (5–200 mm by default). Limits and grid spacings live in public/view.js.
 - **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. A single vertex snaps immediately to the nearest grid coordinate on each model axis, even if it started off grid. A group keeps its original spacing and offsets. Only the grab point’s displacement rounds to grid increments, with the same correction applied to every vertex. Rotation remains continuous.
@@ -54,20 +60,28 @@ The application loads its modules locally. Once loaded, the editor and samples r
 
 ## Reusing the radial menu
 
-`public/radial.js` needs Three.js and a browser canvas. `public/radial-demo.js` supplies the sample hierarchy. Pass an unscaled scene in the same reference space as the tracked poses. The host owns pose sampling and decides when to suspend other input.
+`public/radial.js` needs Three.js and a browser canvas. `public/input.js` defines Myron’s hierarchy. `public/radial-demo.js` remains a test fixture. Pass an unscaled scene in the same reference space as the tracked poses. The host owns pose sampling and decides when to suspend other input.
 
 ```js
 import {RadialMenu} from './radial.js'
-import {testMenu} from './radial-demo.js'
+const items = [{label: 'Lights', toggle: 'lights'}, {label: 'Done', action: 'done'}]
+const state = {lights: false}
 
-const menu = new RadialMenu(scene, testMenu, id => console.log(id), {clearance: .09})
+const menu = new RadialMenu(scene, items, (id, tip) => {
+  if (id === 'done') menu.dismiss()
+}, {
+  getToggle: id => state[id],
+  onToggle: (id, value) => { state[id] = value }
+})
 // On each XR frame, pass current Three.js Matrix4 poses or null for lost tracking.
 const modal = menu.update(headPose, hands, allowed)
 ```
 
 - `hands` is keyed by handedness. The anchor supplies `gripPose` from WebXR gripSpace. The pointer supplies `rayPose` from targetRaySpace and boolean `pressed`. Pass absolute poses in metres. Reuse matrices and the hands object. The optional fourth update argument is a monotonic timestamp in milliseconds.
 - `update` returns the current `menu.open` flag. Passing false for `allowed` closes the ring. The host must sample both hands before processing editor input and suppress held controls on exit. Only a new trigger press inside a sphere activates it.
-- Supply arrays of `{label, children}` or `{label, action}`. Back is generated automatically. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
+- Supply arrays of `{label, children}`, `{label, action}` or `{label, toggle}`. Back is generated automatically. The action callback gets the identifier and current world-space cone tip. Copy the vector if retaining it beyond this frame.
+- For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
+- `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
 
 Constructor overrides use the keys in `radialDefaults`.
 
@@ -82,11 +96,27 @@ Constructor overrides use the keys in `radialDefaults`.
 
 The ring pivots around its bottom point so its center faces the headset. A low wrist tips the top away from you. Head rotation alone does not tilt the menu. It keeps its last yaw directly under the headset and falls back to vertical within one radius of the pivot. Ring spacing grows as needed for a 1 cm gap between adjacent spheres and the center button. Contact uses squared distance in ring coordinates. The closest center wins, with definition order breaking ties. Each centered label uses a cached canvas texture on a plane aimed from its sphere toward the headset position. Labels draw over the pointer. Pooled spheres share geometry and state materials. The menu and pointer draw over scene content in the existing render pass. They live outside the model and workspace.
 
+## Generated primitives
+
+Defaults in `public/primitives.js` use model units. The local origin is at the bounding box center. Placement converts the cone tip through the inverse workspace transform, then optionally rounds all three coordinates to grid increments. Objects align with model axes, with Y up.
+
+| Shape | Dimensions and segments | Editable vertices | Triangles |
+| --- | --- | ---: | ---: |
+| Cube | Side 1 | 8 | 12 |
+| Sphere | Radius 0.5, 12 longitudes × 8 latitudes | 86 | 168 |
+| Cone | Radius 0.5, height 1, 12 sides and a base center | 14 | 24 |
+| Pyramid | Square base of side 1, height 1 | 5 | 6 |
+| Torus | Major radius 0.35, tube radius 0.15, 16 × 8 segments | 128 | 256 |
+
+Each generator supplies an explicit logical ID for each render slot to `MeshData`. Hard faces have separate normal groups. Smooth surfaces share logical points across UV seams, including both torus wraps and the sphere poles. Each shape owns its gray material. GLB stores standard render attributes and indices. Reimport uses the seam rules below, so internal editor IDs and history do not travel with the file. Blender retained the exported name `Cube.001` in testing. Three.js strips the period when loading that GLB back into Myron (`Cube001`).
+
+Creation is one history entry. Undo first reverses later transforms and vertex edits, then detaches the object and restores the previous selection if it remains available. Redo reattaches the same mesh and selects it. A new edit that clears redo releases detached geometries and materials. Loading a replacement scene releases both live and detached objects.
+
 ## Geometry and limits
 
-public/mesh.js stores stable vertex IDs, local positions, render attribute slots, adjacent faces and neighbors. A map of undirected edges links incident triangles. Each glTF mesh instance has its own cloned buffers. Primitives belonging to one mesh can share editable boundaries. Each indexed vertex starts independent. Only pairs of unambiguous, oppositely directed boundary edges with matching endpoints (rounded to 1e-7 local units) link split slots. Point contact, shared interior edges and ambiguous edge buckets do not trigger welding. This reconstructs common UV and hard seams. Perfectly matching separate open boundaries can still join, and inconsistent winding, floating-point discrepancies or non-manifold seams can leave cracks. Original authoring intent is unavailable in general.
+public/mesh.js stores stable vertex IDs, local positions, render attribute slots, adjacent faces and neighbors. A map of undirected edges links incident triangles. Each glTF mesh instance has its own cloned buffers. Primitives belonging to one mesh can share editable boundaries. On import each indexed vertex starts independent. Only pairs of unambiguous, oppositely directed boundary edges with matching endpoints (rounded to 1e-7 local units) link split slots. Point contact, shared interior edges and ambiguous edge buckets do not trigger welding. This reconstructs common UV and hard seams. Perfectly matching separate open boundaries can still join, and inconsistent winding, floating-point discrepancies or non-manifold seams can leave cracks. Original authoring intent is unavailable in general.
 
-Original normal direction groups per vertex define smoothing boundaries. Affected triangles supply area-weighted normals. Each group rotates its authored normal by the change from its initial geometric normal. This approximates custom normals under large deformations. UVs and material assignments stay in place. Dirty geometries refresh bounds and existing UV tangents. The exporter receives a clone of only the imported root with wireframe disabled. Workspace, grid, controllers and markers are outside this hierarchy. Three.js may restructure primitives, re-encode images and omit unsupported extension data. Only the default scene is edited. Use uncompressed static triangle GLBs with embedded resources. Animation, skins, morph targets, GPU instancing, external resources and Draco, Meshopt or KTX2 decoding are unsupported.
+Original normal direction groups per vertex define smoothing boundaries. Affected triangles supply area-weighted normals. Each group rotates its authored normal by the change from its initial geometric normal. This approximates custom normals under large deformations. UVs and material assignments stay in place. Dirty geometries refresh bounds and existing UV tangents. The exporter receives a clone of the editable scene root with wireframe disabled. Workspace, grid, controllers and markers are outside this hierarchy. Three.js may restructure primitives, re-encode images and omit unsupported extension data. Only the default scene is edited. Use uncompressed static triangle GLBs with embedded resources. Animation, skins, morph targets, GPU instancing, external resources and Draco, Meshopt or KTX2 decoding are unsupported.
 
 Object grips use tracked ray origins before the sphere offset. Translation converts displacement through the inverse workspace transform, applies grid rounding in model axes, then converts the result into parent coordinates. Scaling transforms the combined geometry bounds into a model-axis-aligned box once per phase. This enclosure can be larger than the exact geometry for rotated shapes. The starting center in parent space stays fixed by compensating for the scaled origin offset. Separations below 1 mm cannot start scaling. A box with no measurable extent cannot scale. Continuous shrinking stops at a smallest absolute local scale component of 1e-6 or its starting magnitude if smaller. Snapped sizes have a one-increment minimum.
 
@@ -98,4 +128,4 @@ Three.js r170 and selected addons are bundled in public/three with relative impo
 
 ## Verification
 
-Automated tests cover seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks remain linear in active vertices. Only trigger presses without candidates scan mesh bounds, using reusable temporary vectors and a box. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.
+Automated tests cover primitive topology, placement, creation history, toggle synchronization, dismissal, seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks remain linear in active vertices. Only trigger presses without candidates scan mesh bounds, using reusable temporary vectors and a box. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.

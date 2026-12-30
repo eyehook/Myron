@@ -16,6 +16,7 @@ async function api(path,options){
 }
 export const list=async()=> (await api('imports')).json()
 export async function load(name){
+  if(name==='Empty') return {scene:new T.Group(),meshes:[]}
   if(Object.hasOwn(samples,name)){
     const scene=new T.Group()
     const mesh=new T.Mesh(samples[name](),new T.MeshStandardMaterial({color:0x7298ba,side:T.DoubleSide}))
@@ -69,6 +70,6 @@ export function encode(scene){
   return new GLTFExporter().parseAsync(root,{binary:true,onlyVisible:false})
 }
 export async function save(scene,name){
-  const filename=name.replace(/\.glb$/i,'')+'_edited.glb'
+  const filename=(!name||name==='Empty'?'Myron':name).replace(/\.glb$/i,'')+'_edited.glb'
   return (await api('exports/'+encodeURIComponent(filename),{method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:await encode(scene)})).text()
 }
