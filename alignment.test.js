@@ -140,6 +140,9 @@ test('singular hierarchy fails before writes, coincident options and no-op histo
   assert.equal(h.past.length,0)
 })
 
+globalThis.FileReader=class{
+  async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}
+}
 globalThis.document={createElement:()=>({getContext:()=>({strokeText(){},fillText(){},beginPath(){},roundRect(){},arc(){},fill(){},stroke(){}})})}
 function xr(t,axis){
   const {a,b,c,model,list}=fixture(workspace),history=new History()
@@ -164,10 +167,13 @@ function xr(t,axis){
   const button=(source,index,value)=>{source.gamepad.buttons[index].pressed=value;step()}
   const up=()=>{l.gripSpace.makeRotationZ(Math.PI/2);step()}
   const down=()=>{l.gripSpace.identity();step()}
-  function click(i,n){
+  function aim(i,n){
     const angle=2*Math.PI*i/n
     r.targetRaySpace.setPosition(i<0?0:.115*Math.sin(angle),.238+(i<0?0:.115*Math.cos(angle)),.2)
     step()
+  }
+  function click(i,n){
+    aim(i,n)
     button(r,0,true)
     step()
     button(r,0,false)
@@ -175,6 +181,7 @@ function xr(t,axis){
   down();up()
   click(2,5)
   click(4,5)
+  if(!axis) return {a,b,app,history,l,r,step,up,down,click,aim}
   click('XYZ'.indexOf(axis),3)
   assert.equal(history.alignment?.axis,axis)
   assert.equal(a.position[axis.toLowerCase()],b.position[axis.toLowerCase()])
@@ -267,9 +274,6 @@ test('XR empty trigger exit and GLB preserve all meshes and exclude guides',asyn
   assert.equal(h.alignment,null)
   assert.equal(app.selection.length,0)
   assert.equal(a.position.x,4)
-  globalThis.FileReader=class{
-    async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}
-  }
   const glb=await encode(app.model.scene)
   const json=JSON.parse(new TextDecoder().decode(new Uint8Array(glb,20,new DataView(glb).getUint32(12,true))))
   assert.equal(json.nodes.length,4)
@@ -432,4 +436,94 @@ test('second grip takes priority, guides follow view, fresh object grab uses new
   h.apply(true)
   near(a.position,v(4,0,0))
   sameView(view)
+})
+
+test('Align hover switches axis without editing, clears on loss, Back, close and activation',t=>{
+  const {app,a,b,aim,l,r,step,click,up,down,history}=xr(t)
+  const original=app.selection
+  for(const [i,axis] of [...'XYZ'].entries()){
+    aim(i,3)
+    assert.equal(app.previewAxis,axis)
+    assert.equal(history.alignment,null)
+    assert.equal(app.selection,original)
+    assert.equal(history.past.length,0)
+    assert.equal(settings.constraint,'YZ')
+    near(a.position,v())
+    near(b.position,v(4,5,6))
+  }
+  for(const [hand,key] of [[l,'gripSpace'],[r,'targetRaySpace']]){
+    const pose=hand[key]
+    hand[key]=null
+    step()
+    assert.equal(app.previewAxis,null)
+    hand[key]=pose
+    step()
+    assert.equal(app.previewAxis,'Z')
+  }
+  r.targetRaySpace.setPosition(1,1,.2)
+  step()
+  assert.equal(app.previewAxis,null)
+  aim(0,3)
+  click(-1,3)
+  assert.equal(app.previewAxis,null)
+  click(4,5)
+  aim(1,3)
+  down()
+  assert.equal(app.previewAxis,null)
+  up();click(2,5);click(4,5)
+  click(0,3)
+  assert.equal(app.previewAxis,null)
+  assert.equal(history.alignment.axis,'X')
+})
+
+test('preview uses model axes through the active center and restores the constraint',async t=>{
+  const {w,a,b,list,model}=fixture()
+  w.position.set(2,3,-1)
+  w.rotation.set(.3,.8,-.4)
+  w.scale.setScalar(.25)
+  b.rotation.set(.4,.5,.6)
+  b.geometry.translate(.3,-.4,.2)
+  w.updateMatrixWorld(true)
+  const display=guides(w),root=w.children.at(-1)
+  t.after(()=>display.dispose())
+  const [,movement]=root.children,[fill,...arrows]=movement.children
+  const reference=box(b,w),combined=box(a,w).union(reference)
+  const original=combined.getCenter(v())
+  display.update(list,'X')
+  let sheet
+  for(const axis of 'XYZ'){
+    display.update(list,'X',null,null,axis)
+    const key=axis.toLowerCase()
+    assert.ok(!movement.visible)
+    const visible=root.children.filter(o=>o.isMesh && o.visible)
+    assert.equal(visible.length,1)
+    sheet??=visible[0]
+    assert.equal(visible[0],sheet)
+    assert.equal(sheet.material.color.getHex(),guideStyle.colors[axis])
+    const center=original.clone()
+    center[key]=reference.getCenter(v())[key]
+    near(sheet.getWorldPosition(v()),w.localToWorld(center))
+    const normal=v()
+    normal[key]=1
+    near(sheet.getWorldDirection(v()),normal.applyQuaternion(w.quaternion))
+    for(const corner of [combined.min,combined.max]){
+      const p=sheet.worldToLocal(w.localToWorld(corner.clone()))
+      assert.ok(Math.abs(p.x)<.5 && Math.abs(p.y)<.5)
+    }
+    assert.equal(root.children.filter(o=>o.isLineSegments && o.visible).length,2)
+  }
+  const glb=await encode(model.scene)
+  const json=JSON.parse(new TextDecoder().decode(new Uint8Array(glb,20,new DataView(glb).getUint32(12,true))))
+  assert.equal(json.nodes.length,4)
+  assert.equal(json.meshes.length,3)
+  display.update(list,'YZ')
+  assert.ok(!sheet.visible && movement.visible && fill.visible && arrows[1].visible && arrows[2].visible)
+  near(movement.position,original)
+  display.update(list,'Free',null,null,'Y')
+  display.update(list,'Free')
+  assert.ok(!movement.visible)
+  const session=new Alignment(list,'X',w)
+  display.update(list,'YZ',session,null,'X')
+  assert.ok(!movement.visible)
+  assert.equal(root.children.filter(o=>o.isMesh && o.visible).length,3)
 })

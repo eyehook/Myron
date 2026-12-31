@@ -2,6 +2,7 @@ import * as T from './three/three.module.min.js'
 
 export const guideStyle={
   colors:{X:0xff5361,Y:0x4be485,Z:0x509bff},fill:0xc6d9ef,
+  boxFaceColor:0x429eff,boxFaceOpacity:.065,boxEdgeColor:0x57bcff,boxEdgeOpacity:.88,
   alignmentOpacity:.085,alignmentPadding:1.12,
   symmetryOpacity:.13,outlineOpacity:.55,planeOpacity:.095,lineOpacity:.85,
   padding:1.18,arrowLength:.075,arrowRadius:.032
@@ -60,12 +61,21 @@ export function guides(workspace){
     plane.scale.set(Math.max(min,x)*2,Math.max(min,y)*2,1)
   }
   const pool=[],box=new T.Box3(),center=new T.Vector3()
-  const edges=new T.EdgesGeometry(new T.BoxGeometry())
+  const cube=new T.BoxGeometry(),edges=new T.EdgesGeometry(cube)
+  const volume=new T.Mesh(cube,new T.MeshBasicMaterial({...overlay,side:T.DoubleSide,
+    color:style.boxFaceColor,opacity:style.boxFaceOpacity}))
+  volume.material.forceSinglePass=true
+  const border=new T.LineSegments(edges,new T.LineBasicMaterial({...overlay,depthTest:false,
+    color:style.boxEdgeColor,opacity:style.boxEdgeOpacity}))
+  border.renderOrder=3
+  volume.add(border)
+  volume.visible=false
   const lines=[0xffffff,0xffff00].map(color=>new T.LineBasicMaterial({...overlay,color,depthTest:false}))
-  let count=0
-  function boxes(list,mode){
+  let count=0,lastPreview=null
+  function boxes(list,mode,preview=null){
     const n=list?.length??0
-    let dirty=n!==count || mode!==lastMode
+    let dirty=n!==count || mode!==lastMode || preview!==lastPreview
+    lastPreview=preview
     for(let i=n;i<count;i++){
       pool[i].line.visible=false
       pool[i].mesh=null
@@ -105,32 +115,54 @@ export function guides(workspace){
     local.visible=false
     bounds.makeEmpty()
     for(let i=0;i<n;i++) bounds.union(pool[i].bounds)
-    guide(mode)
+    if(preview){
+      movement.visible=false
+      const key=preview.toLowerCase()
+      showPlane(0,preview,bounds,pool[n-1].bounds.getCenter(center)[key])
+    }else guide(mode)
   }
   const planes=[]
   let session
+  function showPlane(index,axis,extent,coordinate){
+    const sheet=planes[index]??=plane(root,style.alignmentOpacity,1)
+    const key=axis.toLowerCase()
+    extent.getSize(size).multiplyScalar(style.alignmentPadding/2)
+    size[key]=0
+    sheet.visible=true
+    sheet.material.color.setHex(style.colors[axis])
+    extent.getCenter(sheet.position)[key]=coordinate
+    fitPlane(sheet,axis,size)
+  }
   function alignmentPlanes(next){
     if(next===session) return
     session=next
-    for(const plane of planes) plane.visible=false
+    for(const sheet of planes) if(sheet) sheet.visible=false
     if(!next) return
-    const {axis,key,coordinates,bounds}=next
-    bounds.getSize(size).multiplyScalar(style.alignmentPadding/2)
-    size[key]=0
+    const {axis,coordinates,bounds}=next
     for(let i=0;i<3;i++){
-      const sheet=planes[i]??=plane(root,style.alignmentOpacity,1)
-      sheet.visible=false
       if(i && coordinates[i]===coordinates[i-1]) continue
-      sheet.visible=true
-      sheet.material.color.setHex(style.colors[axis])
-      bounds.getCenter(sheet.position)[key]=coordinates[i]
-      fitPlane(sheet,axis,size)
+      showPlane(i,axis,bounds,coordinates[i])
     }
   }
-  function update(mesh,mode,alignment=null){
+  let lastSelection
+  function update(mesh,mode,alignment=null,gesture=null,preview=null){
+    volume.visible=!!gesture?.dragging
+    if(volume.visible){
+      if(!volume.parent) workspace.add(volume)
+      gesture.bounds.getCenter(volume.position)
+      gesture.bounds.getSize(volume.scale)
+    }
+    if(gesture && lastSelection===mesh) return
+    lastSelection=gesture?mesh:null
+    if(alignment || gesture || !Array.isArray(mesh) || mesh.length<2) preview=null
+    if(lastPreview && !preview) planes[0].visible=false
     alignmentPlanes(alignment)
+    if(gesture){
+      if(!mesh.length) mesh=null
+      mode='Free'
+    }
     if(alignment) mode='Free'
-    if(Array.isArray(mesh)) return boxes(mesh,mode)
+    if(Array.isArray(mesh)) return boxes(mesh,mode,preview)
     if(count) boxes(null,mode)
     root.visible=!!mesh && (mesh.symmetry!=='Off'||mode!=='Free')
     if(!root.visible){lastMesh=null;return}
@@ -182,7 +214,11 @@ export function guides(workspace){
   function dispose(){
     lastMesh=null
     root.removeFromParent()
-    for(const sheet of planes) sheet.material.dispose()
+    for(const sheet of planes) sheet?.material.dispose()
+    volume.removeFromParent()
+    volume.material.dispose()
+    border.material.dispose()
+    cube.dispose()
     edges.dispose()
     for(const material of lines) material.dispose()
     pool.length=0

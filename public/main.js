@@ -28,6 +28,7 @@ rebuild()
 const app={scene,selection:[],history:new History(),
   get mesh(){return this.selection.at(-1)},
   install(model,name){
+    this.cancelBox?.()
     this.finishAlignment?.()
     if(this.model){
       workspace.remove(this.model.scene)
@@ -52,13 +53,25 @@ const app={scene,selection:[],history:new History(),
   activate(i,toggle=false){
     this.setSelection(select(this.selection,this.model.meshes[i],toggle))
   },
-  setSelection(next){
-    if(this.history.locked) next=this.selection
+  setSelection(next,gesture){
+    if(this.history.locked && !(gesture && gesture===this.history.box)) next=this.selection
     this.menu.ui.update('active',{value:this.model.meshes.indexOf(next.at(-1))},{silent:true})
     if(next.length===this.selection.length && next.every((m,i)=>m===this.selection[i])) return
-    this.dots?.dispose()
+    this.previewAxis=null
     this.selection=next
-    this.dots=next.length===1?markers(scene,this.mesh):null
+  },
+  drawMarkers(hands){
+    if(this.history.box){
+      this.dots?.hide()
+      return
+    }
+    const mesh=this.selection.length===1?this.mesh:null
+    if(this.markerMesh!==mesh){
+      this.dots?.dispose()
+      this.markerMesh=mesh
+      this.dots=mesh?markers(scene,mesh):null
+    }
+    this.dots?.draw(hands)
   },
   display(){
     for(const mesh of this.model.meshes) for(const part of mesh.parts)
@@ -110,8 +123,9 @@ renderer.setAnimationLoop((now,frame)=>{
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now
   workspace.updateMatrixWorld()
-  precisionGuides.update(app.selection.length>1?app.selection:app.mesh,settings.constraint,app.history.alignment)
-  app.dots?.draw(hands)
+  const {box,alignment}=app.history
+  precisionGuides.update(box || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis)
+  app.drawMarkers(hands)
   renderer.render(scene,camera)
 })
 

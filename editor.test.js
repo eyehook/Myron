@@ -386,7 +386,7 @@ test('XR grips follow wrist rotation, lock selection and switch to workspace on 
     workspace.copy(previous,false)
     workspace.updateMatrixWorld(true)
   })
-  const app={scene,model,mesh,history:new History(),menu:{panel:{removePointer(){}},ui:{}},
+  const app={scene,model,mesh,selection:[mesh],history:new History(),menu:{panel:{removePointer(){}},ui:{}},
     activate(i){this.mesh=model.meshes[i]}}
   const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
   const buttons=[{pressed:false},{pressed:false}],pose=new T.Matrix4()
@@ -411,6 +411,8 @@ test('XR grips follow wrist rotation, lock selection and switch to workspace on 
   assert.equal(mesh.node.position.x,1)
   assert.equal(app.history.past.length,1)
   step(4,true)
+  assert.equal(app.mesh,mesh)
+  step(4)
   assert.equal(app.mesh,undefined)
   step(1,false,true)
   step(1,true,true)

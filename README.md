@@ -15,8 +15,8 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 
 | Input | Action |
 | --- | --- |
-| Either trigger | Grab available vertices, select a mesh at the sphere center or press in empty space to deselect. Release to commit an edit. |
-| A + either trigger | Toggle the object under the sphere center. A miss keeps the selection. |
+| Either trigger | Grab available vertices, select a mesh at the sphere center or drag from empty space to box-select. Click empty space to deselect. Release to commit an edit. |
+| A + either trigger | Toggle the object under the sphere center. Drag from empty space to add objects. |
 | Either grip | Translate and rotate the selection. With no selection, move and rotate the workspace. |
 | Both grips | Scale the selection uniformly. With no selection, move, rotate and scale the workspace. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
@@ -28,9 +28,17 @@ Hold **A** and press either trigger once per object. The newest addition becomes
 
 With exactly one mesh selected and A released, the trigger checks its vertices first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
 
-With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. A miss clears the selection, hides vertex markers and sets the Mesh slider to **None**. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
+With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. An empty click without A clears the selection on release and sets the Mesh slider to **None**. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
 
 Cyan markers are free. Direct targets are yellow and mirrored targets are blue-violet. During a grab the primary markers turn coral and their partners turn purple. Selection includes hidden vertices. The first hand owns a vertex until release. Sliding through nearby vertices never expands a grab. Enlarge the workspace for finer selection. Grips pause during edits. Tracking loss ends the affected grab at its last valid pose. Release held controls before resuming. The Settings panel temporarily hides the workspace for clear pointing.
+
+### Object box selection
+
+Press either trigger in empty space and move the controller more than 8 mm. A translucent blue box stretches from the original sphere center to the current one along the model axes. Move in any direction. Objects enter or leave the selection as their model-axis bounding boxes touch or separate from the blue box. Hidden objects count too. Release to finish.
+
+Hold **A** when you press the trigger to keep your original selection and add intersecting objects. Changing A midway has no effect. The nearest newly selected box center to the moving corner wins the yellow active outline. Without A, every intersecting object competes. Ties favor the first object in mesh order. For alignment, finish the drag near the reference you want.
+
+A small empty click with A leaves the selection alone. Losing tracking on the drawing hand restores the previous selection. Grips, menus, radius changes and history shortcuts wait until the gesture ends. Box selection leaves undo and redo intact. Alignment mode keeps its own trigger controls.
 
 ### Palm menu
 
@@ -62,8 +70,8 @@ Apply and Clear keep the selected mesh active. Neither adds history when there i
 
 ### Interactive alignment
 
-1. Select two or more objects with **A + Trigger**. Add the reference last so its box is yellow.
-2. Choose **Object → Align → X, Y or Z**. The white boxes immediately center on the reference along that model axis. The colored planes mark its minimum, center and maximum. Snap and movement constraints are suspended.
+1. Select two or more objects by dragging a box or using **A + Trigger**. The yellow object is the reference.
+2. Open **Object → Align** and hover over **X**, **Y** or **Z**. A translucent red, green or blue plane passes through the yellow box’s center perpendicular to the highlighted axis. Move the pointer away to restore the constraint guide. Pull the trigger to align. The white boxes immediately center on the reference along that model axis. The colored planes mark its minimum, center and maximum. Snap and movement constraints are suspended.
 3. Lower your palm. Grip inside a white box with either hand and move along the chosen axis. The object jumps to the nearest of three positions where its minimum, center or maximum matches the corresponding reference coordinate. Release to leave it there. Only one grip can adjust an object at a time. Overlapping boxes use the normal targeting order, so an unselected object or the reference can block a grab.
 4. To inspect the result, grip empty space to move and rotate the workspace. Both grips also let you scale it, even if you started by adjusting an object. The object stays at its last snap. Release one grip to keep moving the workspace with the other. Release both before grabbing another object. Undo and redo leave your viewpoint unchanged.
 5. Raise your palm for **Min**, **Center** or **Max** to move all white boxes together. These actions keep the ring open. Lowering the palm hides the ring and keeps alignment active.
@@ -123,6 +131,7 @@ const modal = menu.update(headPose, hands, allowed)
 - `hands` is keyed by handedness. The anchor supplies `gripPose` from WebXR gripSpace. The pointer supplies `rayPose` from targetRaySpace and boolean `pressed`. Pass absolute poses in metres. Reuse matrices and the hands object. The optional fourth update argument is a monotonic timestamp in milliseconds.
 - `update` returns the current `menu.open` flag. Passing false for `allowed` closes the ring. The host must sample both hands before processing editor input and suppress held controls on exit. Only a new trigger press inside a circle activates it.
 - Pass `{title, titleColor, center: {label, action}}` in the constructor options or as the second argument to `setItems`. All three fields are optional. The title sits above the hit targets. The center action appears at the root and submenus retain Back.
+- Use `onHover(item)` to receive the original item when the highlight changes, a stable object with `back: true` for Back, or `null` when the highlight clears.
 - Supply arrays of `{label, children}`, `{label, action}` or `{label, toggle}`. Back is generated automatically. The action callback gets the identifier and current world-space selector center. Copy the vector if retaining it beyond this frame.
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.

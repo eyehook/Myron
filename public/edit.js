@@ -341,8 +341,9 @@ export class History {
   future=[]
   active=0
   grip=null
+  box=null
   alignment=null
-  get locked(){return !!(this.active || this.grip || this.alignment)}
+  get locked(){return !!(this.active || this.grip || this.box || this.alignment)}
   discardFuture(){
     if(!this.future.length) return
     const resources=new Set()
@@ -388,7 +389,7 @@ export class History {
     }})
   }
   begin(mesh,hand,mode='Free'){
-    if(this.grip || this.alignment) return
+    if(this.grip || this.box || this.alignment) return
     const rows=[],primaries=[]
     const center=new Vector3().setFromMatrixPosition(hand.pose)
     function capture(v,mirrored){

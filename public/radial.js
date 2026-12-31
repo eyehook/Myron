@@ -9,6 +9,7 @@ export const radialDefaults={
   activeColor:0x24d878,flashMs:320,pointerColor:0xffead0
 }
 
+const backItem=Object.freeze({label:'Back',back:true})
 const overlay={transparent:true,depthTest:false,depthWrite:false}
 function labelMaterial(text,toggle,radio){
   const canvas=document.createElement('canvas')
@@ -74,6 +75,8 @@ export class RadialMenu {
   constructor(scene,items,onAction,options={}){
     const c=this.config={...radialDefaults,...options}
     this.onAction=onAction
+    this.onHover=options.onHover
+    this.hover=null
     this.getToggle=options.getToggle
     this.onToggle=options.onToggle
     this.getOption=options.getOption
@@ -104,7 +107,7 @@ export class RadialMenu {
     for(const slot of this.slots) slot.until=0
     this.ring.visible=this.pointer.visible=false
     this.stack.length=0
-    this.hover=null
+    this.setHover(null)
     this.held=false
   }
   setItems(items,context=this.config){
@@ -161,7 +164,7 @@ export class RadialMenu {
     }
     this.radius=radius
     this.count=n+Number(back)
-    this.hover=null
+    this.setHover(null)
     for(let i=0;i<Math.max(this.count,this.slots.length);i++){
       let slot=this.slots[i]
       if(i>=this.count){
@@ -231,6 +234,11 @@ export class RadialMenu {
     this.tip.copy(this.localTip).applyQuaternion(ring.quaternion).add(ring.position)
     pointer.position.copy(localTip)
   }
+  setHover(slot){
+    if(this.hover===slot) return
+    this.hover=slot
+    this.onHover?.(slot?(slot.item??backItem):null)
+  }
   hit(){
     if(!this.pointer.visible) return null
     let best=null,distance=Infinity
@@ -257,7 +265,7 @@ export class RadialMenu {
       // Preserve the last complete pose and level, but never hit-test stale input.
       if(this.open && this.pointer.visible){
         this.pointer.visible=false
-        this.hover=null
+        this.setHover(null)
         this.held=true
         for(let i=0;i<this.count;i++){
           const slot=this.slots[i]
@@ -278,7 +286,8 @@ export class RadialMenu {
       this.held=main.pressed
     }
     this.place(head,anchor,ray)
-    const slot=this.hover=this.hit()
+    const slot=this.hit()
+    this.setHover(slot)
     const press=main.pressed&&!this.held
     this.held=main.pressed
     if(press && slot){
@@ -287,7 +296,7 @@ export class RadialMenu {
         else this.stack.pop()
         this.layout()
         this.place(head,anchor,ray)
-        this.hover=this.hit()
+        this.setHover(this.hit())
       }else if(slot.item.group!==undefined){
         const {group,value}=slot.item
         if(this.getOption(group)!==value) this.onOption(group,value)

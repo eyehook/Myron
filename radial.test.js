@@ -582,3 +582,19 @@ test('generic root center action, noninteractive title and nested Back coexist',
   menu.setItems(testMenu)
   assert.equal(menu.title,null)
 })
+
+test('hover notifications use stable item identities and clear on replacement and dismissal',()=>{
+  const events=[]
+  const {menu,step,aim}=fixture({onHover:item=>events.push(item)})
+  const items=[{label:'Same',action:'first'},{label:'Same',action:'second'}]
+  menu.setItems(items)
+  step()
+  aim(0);step();step()
+  aim(1);step()
+  menu.setItems(items)
+  assert.deepEqual(events,[items[0],items[1],null])
+  step()
+  assert.equal(events.at(-1),items[1])
+  menu.dismiss()
+  assert.equal(events.at(-1),null)
+})

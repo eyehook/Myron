@@ -1,3 +1,4 @@
+import {SelectionBox} from './selection.js'
 import * as T from './three/three.module.min.js'
 import {Alignment} from './alignment.js'
 import {guideStyle} from './guides.js'
@@ -17,7 +18,7 @@ export const radialItems=[
     {label:'Delete',action:'delete'},
     {label:'Apply Transforms',action:'apply'},
     {label:'Clear Transforms',action:'clear'},
-    {label:'Align',multiple:true,children:['X','Y','Z'].map(label=>({label,action:'align'+label}))}
+    {label:'Align',multiple:true,children:['X','Y','Z'].map(axis=>({label:axis,action:'align'+axis,alignAxis:axis}))}
   ]},
   {label:'Symmetry',single:true,requiresMesh:true,children:options('symmetry',symmetryModes)},
   {label:'Constraint',children:options('constraint',constraints)},
@@ -44,6 +45,7 @@ function validPose(pose){
 
 export function controls(app,xr){
   const {panel,ui}=app.menu
+  let hoveredAxis=null,previewSelection=null
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
     if(app.history.alignment){
       if(id==='exit') finishAlignment(false)
@@ -70,6 +72,11 @@ export function controls(app,xr){
       }
     }
   },{
+    onHover:item=>{
+      hoveredAxis=item?.alignAxis??null
+      previewSelection=hoveredAxis?app.selection:null
+      if(!hoveredAxis) app.previewAxis=null
+    },
     available:item=>item.multiple?app.selection?.length>1:
       !item.requiresMesh || (!!app.mesh && (!item.single || !(app.selection?.length>1))),
     getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
@@ -101,7 +108,26 @@ export function controls(app,xr){
     if(deselect) app.activate(-1)
   }
   app.finishAlignment=()=>finishAlignment(false)
+  function endBox(cancel){
+    const {history}=app,box=history.box
+    if(!box) return
+    history.box=null
+    if(cancel){
+      const live=new Set(app.model.meshes)
+      app.setSelection(box.original.filter(mesh=>live.has(mesh)))
+    }else if(!box.dragging && !box.additive) app.activate(-1)
+    for(const h of hands){
+      h.inside.clear()
+      h.mirrored.clear()
+      h.waitAxis=true
+      h.grip=false
+      if(cancel || h.source?.gamepad.buttons[1]?.pressed) h.ready=false
+    }
+    radial.dismiss()
+  }
+  app.cancelBox=()=>endBox(true)
   function clear(h){
+    if(app.history.box?.hand===h) endBox(true)
     if(app.history.alignment?.grab?.hand===h) app.history.alignment.grab=null
     app.history.end(h)
     h.inside.clear()
@@ -174,6 +200,13 @@ export function controls(app,xr){
     const history=app.history
     const allowed=history.alignment?!viewing && !history.alignment.grab:!history.locked
     const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed)
+    // The menu remains usable with a frozen palm pose, but spatial
+    // feedback requires live tracking and the original reference.
+    if(hoveredAxis){
+      app.previewAxis=modal && left.gripPose && right.rayPose && !history.alignment &&
+        app.selection===previewSelection && app.selection.length>1 && app.mesh?.node.parent
+        ?hoveredAxis:null
+    }
     const alignment=history.alignment
     if(modal || wasOpen){
       for(const h of hands){
@@ -217,6 +250,10 @@ export function controls(app,xr){
         h.beam.position.z=-h.beam.scale.y/2
         h.radius=settings[h.side]
       }else if(!app.busy){
+        if(history.box){
+          h.trigger=trigger;h.low=low;h.high=high
+          continue
+        }
         if(h===right && high && !h.high && !locked && app.mesh) deselect=true
         if(alignment){
           h.ball.scale.setScalar(settings[h.side]/1000)
@@ -249,7 +286,8 @@ export function controls(app,xr){
             h.inside.clear()
           }else if(!app.history.active){
             const index=meshAt(app.model.meshes,h.point)
-            app.activate(index,modifier)
+            if(index>=0) app.activate(index,modifier)
+            else history.box=new SelectionBox(h,app.selection,modifier,workspace)
           }
         }
         if(h.grab){
@@ -259,6 +297,12 @@ export function controls(app,xr){
         h.grip=grip
       }
       h.trigger=trigger;h.low=low;h.high=high
+    }
+    if(history.box){
+      const box=history.box
+      if(box.hand.trigger || box.dragging) box.update(app,workspace)
+      if(!box.hand.trigger) endBox(false)
+      return hands
     }
     const a=left.grip?left:right.grip?right:null
     const b=left.grip && right.grip?right:null

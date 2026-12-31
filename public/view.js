@@ -85,6 +85,7 @@ export function markers(scene,mesh){
   const last=new T.Matrix4().multiplyScalar(0)
   let size=0
   return {
+    hide(){dots.visible=false},
     dispose(){scene.remove(dots);dots.dispose();dots.geometry.dispose();dots.material.dispose()},
     draw(hands){
       dots.visible=workspace.visible && settings.markers
