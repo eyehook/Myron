@@ -56,6 +56,15 @@ Creation, Object commands, transform commands and Settings dismiss the ring. Con
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
+### Floating Constraint panel
+
+Choose **Transform → Constraint → Pin**. Lower your palm after the menu closes. The panel opens slightly to your right and stays in physical space as you move your head or change the workspace. If you close and pin it again, it returns to its last placement for this application session.
+
+- Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same constraint.
+- Grip the title bar to reposition and rotate the panel. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
+- A hand inside the panel cannot select, resize its sphere or issue modeling shortcuts. The other hand can continue working. A grab keeps the constraint captured at its start. A gesture that crosses the panel boundary stays with its original owner until release.
+- The radial and Settings menus take priority. During alignment or a box selection, constraint choices are unavailable. Panel placement and closing remain independent of the model. Neither affects undo history or GLB export.
+
 ### Object operations
 
 Select one or more objects, turn your left palm up, choose **Object** for duplication, deletion or grouping, or **Transform** for applying or clearing transforms. Touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
@@ -121,6 +130,12 @@ Add or release a hand to switch between moving and scaling. Each switch establis
 - **Space** — Reset workspace fits the model in front of your current view in VR. Viewing changes and settings never enter undo history.
 
 The application loads its modules locally. Once loaded, the editor and samples remain usable if USB disconnects. Refresh, file import, export and reloading the page require the server. GET /api/imports returns JSON. GET /api/imports/:filename and POST /api/exports/:filename transfer binary model/gltf-binary. Export requests are limited to 256 MiB. The server accepts only direct GLB names and uses exclusive file creation. It has no geometry processing or persistent sessions.
+
+## Reusing floating panels
+
+`public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Constraint layout and resolves both hands before reading the global modifier.
+
+The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. A single cached instance per identity preserves closed placements. Session end detaches the panels and page teardown disposes their resources.
 
 ## Reusing the radial menu
 

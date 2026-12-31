@@ -404,7 +404,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   click(1)
   assert.equal(menu.slots[0].item.label,'Constraint')
   click(0)
-  assert.equal(menu.count,8)
+  assert.equal(menu.count,9)
   const [free,x,y]=menu.slots
   assert.equal(free.label.material,free.on)
   click(0)
@@ -418,7 +418,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   step()
   assert.equal(y.label.material,y.on)
   assert.equal(x.label.material,x.off)
-  click(7)
+  click(8)
   menu.close()
   selected=true
   step()
@@ -712,7 +712,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
     const transform=sub('Transform')
     assert.deepEqual(labels(transform),['Constraint',...multi?['Align']:[],
       ...any&&!selection.includes(group)?['Apply Transforms']:[],...any?['Clear Transforms']:[]])
-    assert.deepEqual(labels(transform[0].children),['Free','X','Y','Z','XY','XZ','YZ'])
+    assert.deepEqual(labels(transform[0].children),['Free','X','Y','Z','XY','XZ','YZ','Pin'])
     if(multi) assert.deepEqual(labels(transform[1].children),['X','Y','Z'])
     assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Reset Workspace'])
     assert.equal(root.find(item=>item.label==='Snap').toggle,'snap')

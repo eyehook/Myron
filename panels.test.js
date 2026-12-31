@@ -1,0 +1,344 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from './public/three/three.module.min.js'
+import {PanelManager} from './public/panels.js'
+import {controls,available,radialItems} from './public/input.js'
+import {History} from './public/edit.js'
+import {load,encode} from './public/files.js'
+import {settings,workspace,reset,manipulate} from './public/view.js'
+import {constraints} from './public/precision.js'
+import {Alignment} from './public/alignment.js'
+
+globalThis.document={createElement:()=>({getContext:()=>({
+  setTransform(){},fillRect(){},strokeRect(){},save(){},restore(){},scale(){},
+  strokeText(){},fillText(){},beginPath(){},roundRect(){},arc(){},fill(){},stroke(){}
+})})}
+const mat=()=>new T.Matrix4()
+const v=(...a)=>new T.Vector3(...a)
+const near=(a,b)=>assert.ok(a.distanceTo(b)<1e-7,a.toArray()+' vs '+b.toArray())
+const same=(a,b)=>a.elements.forEach((x,i)=>assert.ok(Math.abs(x-b.elements[i])<1e-8))
+const pin=radialItems.find(i=>i.label==='Transform').children[0].children.at(-1)
+
+async function fixture(t){
+  const prior={...settings}
+  settings.snap=false
+  settings.constraint='Free'
+  const model=await load('Cube'),mesh=model.meshes[0],history=new History()
+  workspace.add(model.scene)
+  workspace.updateMatrixWorld(true)
+  const settingsPanel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
+  const scene=new T.Scene()
+  const app={model,history,scene,selection:[mesh],get mesh(){return this.selection.at(-1)},
+    setSelection(next){this.selection=next},activate(){assert.fail('world selection leaked')},reset(){},menu:{panel:settingsPanel,ui:{setValue(){assert.fail('radius leaked')}}}}
+  let end
+  const tick=controls(app,{addEventListener(id,cb){end=cb},getReferenceSpace(){},getCamera:()=>new T.Camera()})
+  const [l,r]=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat(),
+    gamepad:{axes:[0,0,0,0],buttons:Array.from({length:6},()=>({pressed:false}))}}))
+  const pose=m=>m&&({transform:{matrix:m.elements}})
+  const head=mat().setPosition(0,.238,.6)
+  const frame={session:{inputSources:[l,r],visibilityState:'visible'},getPose:pose,getViewerPose:()=>pose(head)}
+  const step=()=>{
+    workspace.updateMatrixWorld(true)
+    const hands=tick(frame,.01)
+    workspace.updateMatrixWorld(true)
+    return hands
+  }
+  const button=(hand,i,on)=>{hand.gamepad.buttons[i].pressed=on;return step()}
+  const click=hand=>{button(hand,0,true);button(hand,0,false)}
+  const up=()=>{l.gripSpace.makeRotationZ(Math.PI/2);step()}
+  const down=()=>{l.gripSpace.identity();step()}
+  const choose=(i,n)=>{
+    const angle=Math.PI*2*i/n
+    r.targetRaySpace.identity().setPosition(i<0?0:.115*Math.sin(angle),.238+(i<0?0:.115*Math.cos(angle)),.25)
+    step()
+    click(r)
+  }
+  function open(){
+    down();up();choose(3,7);choose(0,3);choose(7,8)
+    assert.ok(!scene.children[0].visible)
+    down()
+    return app.panels.opened.get('constraint')
+  }
+  const panel=open()
+  assert.ok(panel)
+  function point(hand,control,z=.04){
+    const p=typeof control==='string'?panel.controls.find(c=>c.label===control):control
+    hand.targetRaySpace.identity().setPosition(v(p.x,p.y,z).applyMatrix4(panel.object.matrix).add(v(0,0,.065)))
+    return step()
+  }
+  t.after(()=>{
+    app.panels.dispose()
+    manipulate()
+    workspace.remove(model.scene)
+    workspace.visible=true
+    workspace.position.setScalar(0)
+    workspace.quaternion.identity()
+    workspace.scale.setScalar(1)
+    workspace.updateMatrixWorld(true)
+    Object.assign(settings,prior)
+  })
+  return {app,mesh,history,panel,l,r,click,step,point,button,up,down,choose,open,end,head}
+}
+
+test('Pin, all option clicks, shared state, independent pointers, hysteresis and close',async t=>{
+  const {app,history,panel,l,r,step,point,click,open,button}=await fixture(t)
+  assert.equal(settings.constraint,'Free')
+  assert.equal(pin.action,'pinConstraint')
+  assert.equal(available(app,pin),false)
+  assert.equal(app.panels.opened.size,1)
+  assert.equal(panel.object.parent,app.scene)
+  const [left,right]=point(l,'X')
+  assert.ok(left.cone.visible && !left.ball.visible && right.ball.visible)
+  const version=panel.object.material.map.version
+  step();step()
+  assert.equal(panel.object.material.map.version,version)
+  const {depth,hysteresis}=panel.config
+  point(l,'X',depth+hysteresis/2)
+  assert.ok(left.cone.visible)
+  point(l,'X',depth+2*hysteresis)
+  assert.ok(left.ball.visible && !left.cone.visible)
+  point(l,'X',depth+hysteresis/2)
+  assert.ok(left.ball.visible)
+  for(const [i,id] of constraints.entries()){
+    const hand=i%2?r:l
+    point(hand,id)
+    click(hand)
+    assert.equal(settings.constraint,id)
+    assert.deepEqual(panel.controls.filter(c=>c.selected).map(c=>c.value),[id])
+  }
+  point(l,'Z')
+  button(l,0,true)
+  point(l,'Y')
+  assert.equal(settings.constraint,'Z')
+  point(l,'Y',.3)
+  assert.ok(left.cone.visible)
+  button(l,0,false)
+  assert.ok(left.ball.visible)
+  point(r,panel.close)
+  button(r,0,true)
+  assert.ok(!panel.object.parent && available(app,pin))
+  step()
+  button(r,0,false)
+  assert.equal(settings.constraint,'Z')
+  assert.equal(open(),panel)
+  assert.equal(history.past.length,0)
+})
+
+test('panel consumes blank clicks, grip, thumbstick and shortcuts without joining the other hand',async t=>{
+  const {app,mesh,history:h,panel,l,r,step,point,button,click}=await fixture(t)
+  h.past.push({replay(){assert.fail('undo leaked')}})
+  h.future.push({replay(){assert.fail('redo leaked')}})
+  const blank={x:0,y:panel.controls[1].y-panel.config.rowHeight/2-panel.config.gap/2}
+  point(r,blank)
+  click(r)
+  r.gamepad.axes[3]=1
+  button(r,5,true);button(r,4,true);button(r,1,true)
+  assert.ok(!h.locked)
+  l.targetRaySpace.setPosition(-.5,0,.3)
+  button(l,1,true)
+  l.targetRaySpace.makeRotationY(.5).setPosition(-.2,0,.3)
+  step()
+  assert.ok(Math.abs(mesh.node.rotation.y-.5)<1e-7)
+  assert.ok(!h.grip.b)
+  button(r,1,false);button(r,4,false);button(r,5,false)
+  point(r,'Z')
+  click(r)
+  assert.equal(h.grip.mode,'Free')
+  assert.equal(settings.constraint,'Z')
+  button(l,1,false)
+  point(l,'X')
+  button(l,4,true);button(l,4,false);button(l,5,true);button(l,5,false)
+  assert.equal(app.selection.length,1)
+  assert.equal(h.past.length,2)
+})
+
+test('title placement preserves offset, locks controls, tracks rotation, releases safely and restores pose',async t=>{
+  const {app,panel,l,r,head,step,point,button,click,open,up,down}=await fixture(t)
+  const title={x:-.04,y:panel.titleY}
+  point(l,title)
+  const original=panel.object.matrix.clone(),ray=l.targetRaySpace.clone()
+  button(l,1,true)
+  same(original,panel.object.matrix)
+  up()
+  assert.ok(!app.scene.children[0].visible)
+  down()
+  point(r,title)
+  button(r,1,true)
+  const change=mat().makeRotationY(.65).setPosition(.1,.2,.1)
+  l.targetRaySpace.premultiply(change)
+  step()
+  const moved=original.clone().premultiply(change)
+  same(panel.object.matrix,moved)
+  point(r,'Y')
+  click(r)
+  assert.equal(settings.constraint,'Free')
+  button(r,1,false)
+  l.targetRaySpace=null
+  step()
+  assert.equal(panel.mover,null)
+  same(panel.object.matrix,moved)
+  l.targetRaySpace=ray
+  step()
+  assert.ok(!app.history.locked)
+  button(l,1,false)
+  point(r,'XY')
+  click(r)
+  assert.equal(settings.constraint,'XY')
+  point(r,panel.close);click(r)
+  assert.equal(open(),panel)
+  same(panel.object.matrix,moved)
+  head.setPosition(1,2,3)
+  reset(app.model.scene,head)
+  step()
+  same(panel.object.matrix,moved)
+  assert.equal(app.history.past.length,0)
+})
+
+test('world grips, vertex grabs and selection drags crossing the volume retain their owners',async t=>{
+  const {app,mesh,history:h,l,r,button,point,step}=await fixture(t)
+  const [left,right]=step()
+  button(l,1,true)
+  point(l,'Y')
+  assert.ok(left.ball.visible && h.grip.a===left)
+  button(l,1,false)
+  step()
+  assert.ok(left.cone.visible)
+  h.apply()
+  r.targetRaySpace.setPosition(mesh.vertices[0].p.clone().add(v(0,0,.065)))
+  button(r,0,true)
+  assert.ok(right.grab)
+  point(r,'X')
+  assert.ok(right.ball.visible && right.grab)
+  button(r,0,false)
+  h.apply()
+  r.targetRaySpace.setPosition(2,2,2)
+  button(r,0,true)
+  point(r,'Z')
+  assert.ok(h.box && right.ball.visible)
+  app.cancelBox()
+  button(r,0,false)
+  assert.equal(settings.constraint,'Free')
+})
+
+test('modal precedence, constraint synchronization, alignment lockout, tracking loss and session cleanup',async t=>{
+  const {app,history:h,mesh,panel,l,r,point,click,button,step,up,down,choose,end}=await fixture(t)
+  point(l,'X')
+  up()
+  assert.ok(app.scene.children[0].visible && panel.object.parent)
+  choose(3,7);choose(0,3);choose(2,7)
+  assert.equal(settings.constraint,'Y')
+  assert.ok(panel.controls.find(c=>c.value==='Y').selected)
+  down()
+  const other=(await load('Cube')).meshes[0]
+  app.model.scene.add(other.node)
+  app.model.meshes.push(other)
+  app.selection=[mesh,other]
+  h.alignment=new Alignment(app.selection,'X',workspace)
+  point(r,'X')
+  assert.ok(!panel.controls[1].enabled)
+  click(r)
+  button(r,5,true);button(r,5,false)
+  assert.ok(h.alignment && !h.alignment.grab)
+  assert.equal(settings.constraint,'Y')
+  app.finishAlignment()
+  step()
+  point(r,'X')
+  button(r,0,true)
+  assert.ok(app.panels.active)
+  r.targetRaySpace=null
+  step()
+  assert.ok(!app.panels.active)
+  r.targetRaySpace=mat()
+  point(r,'Z')
+  button(r,0,false)
+  assert.equal(settings.constraint,'X')
+  end()
+  assert.equal(app.panels.opened.size,0)
+  assert.equal(app.panels.owners.size,0)
+  assert.equal(panel.object.parent,null)
+})
+
+test('overlapping panels choose nearest surface, retain ownership and release resources once',()=>{
+  const scene=new T.Scene(),manager=new PanelManager(scene)
+  const spec={id:'one',title:'One',rows:[[{label:'Go'}]],activate(){}}
+  const one=manager.open(spec,mat()),two=manager.open({...spec,id:'two'},mat())
+  assert.equal(manager.open(spec,mat()),one)
+  const point=one.object.localToWorld(v(0,0,.05))
+  assert.equal(manager.nearest(point),one)
+  two.object.translateZ(.025)
+  two.sync()
+  assert.equal(manager.nearest(point),two)
+  assert.equal(manager.nearest(point,one),one)
+  let count=0
+  one.object.material.map.addEventListener('dispose',()=>count++)
+  manager.close(one)
+  assert.equal(manager.open(spec,mat()),one)
+  manager.dispose()
+  assert.equal(count,1)
+  assert.equal(scene.children.length,0)
+})
+
+test('workspace and GLB exclude the panel, and view motion creates no history',async t=>{
+  const {app,history:h,panel,l,point,button,step}=await fixture(t)
+  const original=panel.object.matrix.clone()
+  app.selection=[]
+  button(l,1,true)
+  point(l,'Y')
+  step()
+  button(l,1,false)
+  assert.ok(!h.locked && !h.past.length)
+  same(panel.object.matrix,original)
+  globalThis.FileReader=class{
+    async readAsArrayBuffer(blob){this.result=await blob.arrayBuffer();this.onloadend()}
+  }
+  const data=await encode(app.model.scene)
+  const json=JSON.parse(new TextDecoder().decode(new Uint8Array(data,20,new DataView(data).getUint32(12,true))))
+  assert.equal(json.nodes.length,2)
+  assert.equal(json.meshes.length,1)
+})
+
+test('a panel title grab survives the other controller finishing box selection and alignment',async t=>{
+  const {app,history:h,mesh,panel,l,r,point,button,step}=await fixture(t)
+  point(l,{x:0,y:panel.titleY})
+  button(l,1,true)
+  const owner=panel.mover
+  r.targetRaySpace.setPosition(2,2,2)
+  button(r,0,true)
+  assert.ok(h.box)
+  r.targetRaySpace.setPosition(0,0,.065)
+  step()
+  button(r,0,false)
+  step()
+  assert.equal(panel.mover,owner)
+  const other=(await load('Cube')).meshes[0]
+  app.model.scene.add(other.node)
+  h.alignment=new Alignment([mesh,other],'X',workspace)
+  app.finishAlignment()
+  const original=panel.object.position.clone()
+  l.targetRaySpace.elements[12]+=.1
+  step()
+  assert.equal(panel.mover,owner)
+  near(panel.object.position,original.add(v(.1,0,0)))
+  button(l,1,false)
+  assert.equal(panel.mover,null)
+})
+
+test('Settings takes priority over floating controls and waits for release on exit',async t=>{
+  const {app,l,r,point,button,up,down,choose,step,panel}=await fixture(t)
+  point(l,'Z')
+  up()
+  choose(6,7)
+  assert.ok(app.menu.panel.object.visible)
+  assert.ok(panel.object.parent)
+  down()
+  point(r,'XY')
+  button(r,0,true)
+  assert.equal(settings.constraint,'Free')
+  app.menu.close()
+  step()
+  assert.equal(settings.constraint,'Free')
+  button(r,0,false)
+  step()
+  button(r,0,true)
+  assert.equal(settings.constraint,'XY')
+})

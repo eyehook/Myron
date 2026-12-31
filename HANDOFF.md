@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 13 is **v0.7.23**. All 116 automated tests passed, including menu visibility across six selection contexts, seven-button spacing, View toggles, reset dismissal and alignment through Transform. The user confirmed the menu looks good and the View toggles work as expected.
+Milestone 14 is **v0.7.24**. All 125 automated tests passed. Chrome rendered the Constraint panel with the selected checkmark and separate hover outline. Quest USB forwarding and the localhost build were verified. The user confirmed the floating panel works well.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -21,6 +21,7 @@ Milestone 13 is **v0.7.23**. All 116 automated tests passed, including menu visi
 | 11 | Live replacement and additive object box selection |
 | 12 | Atomic nested groups, hierarchy history and GLB export |
 | 13 | Radial menu reorganization and shared View controls |
+| 14 | Floating Constraint panel, physical placement and independent hand routing |
 
 ## Interaction decisions to preserve
 
@@ -31,6 +32,7 @@ Milestone 13 is **v0.7.23**. All 116 automated tests passed, including menu visi
 - Grips manipulate the selection around combined model bounds. Transform only the highest selected nodes. Reject unsafe turns collectively. A restores the original arrangement while retaining translation and scale. Duplicate makes siblings in selection order. Delete runs deepest first. Apply preserves selected child resets through compensation nodes. Keep one history entry per command or grip. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
 - B clears selection outside menus and grabs. Hovering over an Align axis shows one translucent plane through the yellow box center. Transform → Align → X/Y/Z centers the white boxes on the yellow reference. Grip one white box to choose among three matching coordinates or use the palm menu for all. Grip empty space or use both grips to inspect the workspace. Keep workspace ownership until both grips release and refresh the inverse workspace transform on the next individual grab. Exit retains selection. B or an unmodified empty trigger commits and clears. Keep one history entry. Alignment planes use guideStyle.alignmentOpacity and alignmentPadding.
 - The ordinary root order is Add, Object, Mesh, Transform, Snap, View, Settings. Mesh contains Symmetry. Transform contains Constraint, Align, Apply Transforms and Clear Transforms. View toggles Grid, Wireframe and Vertex Handles through the existing Settings controls. Reset Workspace uses app.reset and dismisses the ring. Keep the alignment context menu separate.
+- Transform → Constraint → Pin opens the stationary panel. The cone tip coincides with the selection point. Keep panel and world gestures with the initiating hand through release. Sample panel ownership before A. The other hand can model using its captured constraint. Disable constraint options during alignment and box selection. Radial and Settings remain globally modal. Reopening restores the cached placement.
 - Open Settings from the ring and use Close Settings to return. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
 - One grip translates and rotates around the captured box center. A restores the first grip orientation and suppresses wrist rotation for either hand. Both grips scale, including while A is held. Keep one history entry until both grips release. Angular Snap defaults to 15°. Free snap chooses the nearest compound XYZ model-grid quaternion from the current wrist pose and phase baseline. Skip XY rows using the continuous Z dot bound. Keep snap.test.js as the exhaustive reference. Never accumulate previous snaps. A Y turn followed by an X turn must retain both, within one grip or across grips. Constrained snap rounds relative twist. Unsafe parent-local turns are rejected.
 - The wrist anchors the bottom of an invisible panel. The panel faces the headset as a unit. Buttons, centered labels and the selector are flat and coplanar. Draw the selector over the text. Intersect the right controller's forward ray with the plane so wrist rotation works at a distance. Use that same point for hover, activation and primitive placement.
@@ -43,6 +45,7 @@ All browser modules below live in [public/](public/).
 | Files | Responsibility |
 | --- | --- |
 | main.js, input.js | XR lifecycle, frame loop, controller routing and radial command definitions |
+| panels.js | Floating panels, local volume tests, control feedback and placement ownership |
 | radial.js, menu.js | Reusable palm menu and separate Tactile settings menu, respectively |
 | groups.js, bounds.js | Recorded hierarchy changes, group-local and model-axis bounds |
 | alignment.js | Cached model bounds, alignment choices and nested translation compensation |

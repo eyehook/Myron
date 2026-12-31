@@ -1,3 +1,4 @@
+import {PanelManager} from './panels.js'
 import {SelectionBox} from './selection.js'
 import * as T from './three/three.module.min.js'
 import {Alignment} from './alignment.js'
@@ -22,7 +23,7 @@ export const radialItems=[
     {label:'Symmetry',children:options('symmetry',symmetryModes)}
   ]},
   {label:'Transform',children:[
-    {label:'Constraint',children:options('constraint',constraints)},
+    {label:'Constraint',children:[...options('constraint',constraints),{label:'Pin',action:'pinConstraint'}]},
     {label:'Align',multiple:true,children:['X','Y','Z'].map(axis=>({label:axis,action:'align'+axis,alignAxis:axis}))},
     {label:'Apply Transforms',action:'apply',meshesOnly:true},
     {label:'Clear Transforms',action:'clear',requiresMesh:true}
@@ -38,6 +39,7 @@ export const radialItems=[
 ]
 
 export function available(app,item){
+  if(item.action==='pinConstraint') return !app.panels?.opened.has('constraint')
   const multiple=app.selection?.length>1
   if(item.multiple) return multiple
   if(item.groupOnly) return !multiple && !!app.mesh?.isGroup
@@ -55,10 +57,15 @@ function controller(scene,side){
   const beam=new T.Mesh(new T.CylinderGeometry(.001,.001,1,5),new T.MeshBasicMaterial({color:ball.material.color}))
   beam.rotation.x=Math.PI/2
   const tip=new T.Mesh(new T.SphereGeometry(.003,8,6),beam.material)
-  group.add(ball,beam,tip)
+  // The cone apex and selection sphere center share the same physical tip.
+  const cone=new T.Mesh(new T.ConeGeometry(.006,.038,16),beam.material)
+  cone.rotation.x=-Math.PI/2
+  cone.position.z=.019
+  cone.visible=false
+  group.add(ball,beam,tip,cone)
   scene.add(group)
   group.visible=false
-  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,beam,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),mirrored:new Set(),direction:new T.Vector3(),radius:settings[side]}
+  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,beam,cone,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),mirrored:new Set(),direction:new T.Vector3(),radius:settings[side]}
 }
 function validPose(pose){
   return pose && !pose.emulatedPosition && pose.transform.matrix.every(Number.isFinite)
@@ -66,6 +73,23 @@ function validPose(pose){
 
 export function controls(app,xr){
   const {panel,ui}=app.menu
+  const panels=app.panels=new PanelManager(app.scene)
+  function getOption(group){
+    return group==='symmetry'?app.mesh.symmetry:settings.constraint
+  }
+  function onOption(group,value){
+    if(group==='symmetry') setSymmetry(app.mesh,value)
+    else settings.constraint=value
+  }
+  const choices=constraints.map(value=>({label:value,value,
+    color:guideStyle.colors[value]?'#'+guideStyle.colors[value].toString(16).padStart(6,'0'):null}))
+  const constraintPanel={
+    id:'constraint',title:'Constraint',
+    rows:[choices.slice(0,1),choices.slice(1,4),choices.slice(4)],
+    enabled:()=>!app.history.alignment && !app.history.box && !app.busy,
+    selected:item=>getOption('constraint')===item.value,
+    activate:item=>onOption('constraint',item.value)
+  }
   let hoveredAxis=null,previewSelection=null
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
     if(app.history.alignment){
@@ -76,7 +100,8 @@ export function controls(app,xr){
       toggle()
     }else{
       try{
-        if(id==='reset') app.reset()
+        if(id==='pinConstraint') panels.open(constraintPanel,viewer,left.gripPose??left.rayPose)
+        else if(id==='reset') app.reset()
         else if(id.startsWith('align')){
           const axis=id.at(-1)
           app.history.alignment=new Alignment(app.selection,axis,workspace)
@@ -100,11 +125,7 @@ export function controls(app,xr){
       if(!hoveredAxis) app.previewAxis=null
     },
     available:item=>available(app,item),
-    getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
-    onOption:(group,value)=>{
-      if(group==='symmetry') setSymmetry(app.mesh,value)
-      else settings.constraint=value
-    },
+    getOption,onOption,
     getToggle:id=>settings[id],
     onToggle:(id,value)=>ui.setValue(id,value)
   })
@@ -123,6 +144,7 @@ export function controls(app,xr){
     radial.dismiss()
     radial.setItems(radialItems)
     for(const h of hands){
+      if(panels.owners.has(h)) continue
       h.ready=h.grip=false
       h.waitAxis=true
     }
@@ -138,6 +160,7 @@ export function controls(app,xr){
       app.setSelection(box.original.filter(mesh=>live.has(mesh)))
     }else if(!box.dragging && !box.additive) app.activate(-1)
     for(const h of hands){
+      if(panels.owners.has(h)) continue
       h.inside.clear()
       h.mirrored.clear()
       h.waitAxis=true
@@ -148,12 +171,14 @@ export function controls(app,xr){
   }
   app.cancelBox=()=>endBox(true)
   function clear(h){
+    panels.release(h)
     if(app.history.box?.hand===h) endBox(true)
     if(app.history.alignment?.grab?.hand===h) app.history.alignment.grab=null
     app.history.end(h)
     h.inside.clear()
     h.mirrored.clear()
     h.group.visible=false
+    h.panelInput=h.cone.visible=false
     h.ready=h.grip=false
     panel.removePointer(h.side)
     manipulate()
@@ -173,6 +198,7 @@ export function controls(app,xr){
   }
   app.menu.close=()=>{if(open) toggle()}
   xr.addEventListener('sessionend',()=>{
+    panels.endSession()
     finishAlignment(false)
     radial.close()
     app.viewer=null
@@ -211,6 +237,12 @@ export function controls(app,xr){
       }
       h.rayPose=h.ray.fromArray(pose.transform.matrix)
       h.pressed=!!source.gamepad.buttons[0]?.pressed
+      h.squeezed=!!source.gamepad.buttons[1]?.pressed
+      h.pose.copy(h.rayPose)
+      h.direction.set(0,0,-1).transformDirection(h.pose)
+      h.position.setFromMatrixPosition(h.pose)
+      h.point.copy(h.position).addScaledVector(h.direction,.065)
+      h.pose.setPosition(h.point)
       if(h.side===radial.config.offHand && source.gripSpace){
         const anchor=frame.getPose(source.gripSpace,ref)
         if(validPose(anchor)) h.gripPose=h.anchor.fromArray(anchor.transform.matrix)
@@ -220,7 +252,7 @@ export function controls(app,xr){
     const wasOpen=radial.open
     const history=app.history
     const allowed=history.alignment?!viewing && !history.alignment.grab:!history.locked
-    const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed)
+    const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed&&!panels.active)
     // The menu remains usable with a frozen palm pose, but spatial
     // feedback requires live tracking and the original reference.
     if(hoveredAxis){
@@ -230,7 +262,9 @@ export function controls(app,xr){
     }
     const alignment=history.alignment
     if(modal || wasOpen){
+      panels.suspend()
       for(const h of hands){
+        h.panelInput=h.cone.visible=false
         h.group.visible=false
         h.inside.clear()
         h.mirrored.clear()
@@ -241,21 +275,32 @@ export function controls(app,xr){
     }
     const locked=!allowed
     let deselect=false,pressedGrip=null
-    const modifier=right.ready && !!right.source?.gamepad.buttons[4]?.pressed
+    // Resolve both controllers before sampling the global A modifier.
+    for(const h of hands){
+      h.panelInput=false
+      h.cone.visible=false
+      h.worldGesture=!!(h.grab || h.grip || history.box?.hand===h || alignment?.grab?.hand===h)
+    }
+    if(panels.opened.size && !open && !app.busy) panels.update(hands)
+    const modifier=right.ready && !right.panelInput && !!right.source?.gamepad.buttons[4]?.pressed
     for(const h of hands){
       if(!h.rayPose) continue
       const {buttons,axes}=h.source.gamepad
-      const trigger=!!buttons[0]?.pressed,grip=!!buttons[1]?.pressed
+      const trigger=h.pressed,grip=h.squeezed
       const low=!!buttons[4]?.pressed,high=!!buttons[5]?.pressed
-      h.pose.copy(h.rayPose)
-      h.direction.set(0,0,-1).transformDirection(h.pose)
-      h.position.setFromMatrixPosition(h.pose)
-      h.point.copy(h.position).addScaledVector(h.direction,.065)
-      h.pose.setPosition(h.point)
       h.group.quaternion.setFromRotationMatrix(h.pose)
       h.group.visible=true
-      h.ball.visible=!open
+      h.ball.visible=!open && !h.panelInput
       h.beam.visible=open
+      h.cone.visible=h.panelInput && h.ready
+      if(h.panelInput){
+        h.inside.clear()
+        h.mirrored.clear()
+        h.waitAxis=true
+        h.grip=false
+        h.trigger=trigger;h.low=low;h.high=high
+        continue
+      }
       if(!h.ready){
         h.ball.scale.setScalar(settings[h.side]/1000)
         h.radius=settings[h.side]
@@ -351,7 +396,7 @@ export function controls(app,xr){
     }else{
       if(!history.grip) history.beginGrip(app.selection?.length>1?app.selection:app.mesh,settings.constraint,settings.snap?settings.step:0,settings.angular)
       if(history.grip.workspace) manipulate(a,b||undefined)
-      else history.grip.move(a,b,workspace,right.ready && right.low)
+      else history.grip.move(a,b,workspace,modifier)
     }
     return hands
   }

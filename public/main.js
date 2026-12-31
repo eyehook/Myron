@@ -133,6 +133,7 @@ window.addEventListener('pagehide',event=>{
   if(event.persisted) return
   renderer.setAnimationLoop(null)
   app.dots?.dispose()
+  app.panels.dispose()
   precisionGuides.dispose()
   app.history.dispose(app.model.scene)
   renderer.dispose()
