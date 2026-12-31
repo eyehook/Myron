@@ -1,0 +1,47 @@
+# Myron handoff
+
+Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git status -sb`, the latest commit and the version in [public/index.html](public/index.html). This snapshot describes the last completed milestone. See [README.md](README.md) for controls, geometry limitations and the manual verification checklist.
+
+## Last checkpoint
+
+Milestone 7 shipped on main as **v0.7.9** in `7462a1f`. All 57 automated tests passed before the push. The final flat menu still needs a headset feel check. No next milestone has been specified.
+
+| Milestone | Delivered |
+| --- | --- |
+| 1 | WebXR vertex editing, static GLB import/export and Quest launcher |
+| 2 | Spatial selection, snapping and interaction refinements |
+| 3 | Object translation and uniform scaling |
+| 4 | Hierarchical palm menu |
+| 5 | Primitive creation, Snap and Settings in the palm menu |
+| 6 | Symmetry editing and movement constraints |
+| 7 | Duplicate, Delete, Apply Transforms and Clear Transforms, plus the flat menu |
+
+## Interaction decisions to preserve
+
+- Start with no selection and foveation off. Center the workspace 1 m along the initial view and 50 cm down. Keep the grid level.
+- Triggers edit vertices or select a mesh. Grips manipulate the selected object. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
+- B opens the separate settings and file menu. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
+- The wrist anchors the bottom of an invisible panel. The panel faces the headset as a unit. Buttons, centered labels and the selector are flat and coplanar. Draw the selector over the text. Intersect the right controller's forward ray with the plane so wrist rotation works at a distance. Use that same point for hover, activation and primitive placement.
+- The pointing hand can occlude the menu hand. Freeze the open panel at its last pose and keep the live pointer usable. On pointer loss clear hover and prevent accidental activation when tracking resumes.
+
+## Code map
+
+All browser modules below live in [public/](public/).
+
+| Files | Responsibility |
+| --- | --- |
+| main.js, input.js | XR lifecycle, frame loop, controller routing and radial command definitions |
+| radial.js, menu.js | Reusable palm menu and separate Tactile settings menu, respectively |
+| mesh.js, edit.js | Logical vertices, render buffers, grabs and shared undo/redo |
+| view.js, guides.js, precision.js | Workspace, grid, markers, visual guides, symmetry and constraints |
+| primitives.js, objects.js | Geometry generation and object operations |
+| files.js, root-level server.js | Browser GLB handling and local file transfer |
+
+Use self-contained static triangle GLBs. Animated and skinned assets require preprocessing. Loading replaces the model and clears history. Export first to preserve edits. Local imports/ and exports/ are gitignored.
+
+## Development loop
+
+1. Use Node 22 or newer. Dependencies are bundled. Run `node --test` from the repository root. The server test needs permission to bind localhost. For focused menu checks use `node --test radial.test.js`.
+2. For Quest testing, connect one USB-debugging-authorized headset and run `./start.sh` on macOS. It configures ADB reverse forwarding and starts the local server. Open [localhost:8080](http://localhost:8080/) in Quest Browser, reload, check the displayed version and enter VR. Desktop preview via `node server.js` lacks tracked controller input.
+3. Check the menu at both lateral extremes, tilt the pointing wrist with the hand stationary, and briefly cover the menu controller. Confirm the selector tracks the intended button and a held trigger never activates the next level. Report separately what was tested on hardware. Stop any temporary server with Control-C when done.
+4. Follow [AGENTS.md](AGENTS.md) for versioning. The user checks the version to confirm the latest build loaded. Commit and push to main when requested. Refresh this checkpoint at milestone boundaries, including any unverified behavior.
