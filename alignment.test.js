@@ -156,7 +156,11 @@ function xr(t,axis){
   const pose=m=>m&&({transform:{matrix:m.elements}})
   const frame={session:{inputSources:sources,visibilityState:'visible'},getPose:pose,
     getViewerPose:()=>pose(mat().setPosition(0,.238,.6))}
-  const step=()=>tick(frame,.01)
+  function step(){
+    workspace.updateMatrixWorld(true)
+    tick(frame,.01)
+    workspace.updateMatrixWorld(true)
+  }
   const button=(source,index,value)=>{source.gamepad.buttons[index].pressed=value;step()}
   const up=()=>{l.gripSpace.makeRotationZ(Math.PI/2);step()}
   const down=()=>{l.gripSpace.identity();step()}
@@ -223,11 +227,12 @@ test('XR locks either grip, handles tracking loss, ignores held exits and commit
   }
   target(l,a)
   button(l,1,true)
+  l.targetRaySpace.elements[12]+=1
+  step()
   target(r,a)
   button(r,1,true)
   button(r,5,true)
-  l.targetRaySpace.elements[12]+=1
-  step()
+  assert.ok(!h.alignment.grab)
   assert.equal(a.position.x,5)
   l.targetRaySpace=null
   step()
@@ -311,4 +316,120 @@ test('XR ignores undo, redo and exit presses during an individual grab',t=>{
   assert.ok(!h.locked)
   assert.equal(h.past.length,2)
   assert.equal(h.future.length,0)
+})
+
+function inspection(t){
+  const original=workspace.matrix.clone()
+  t.after(()=>{
+    original.decompose(workspace.position,workspace.quaternion,workspace.scale)
+    workspace.updateMatrixWorld(true)
+  })
+  return xr(t,'X')
+}
+function sameView(matrix){
+  matrix.elements.forEach((value,i)=>assert.ok(Math.abs(workspace.matrix.elements[i]-value)<1e-8))
+}
+
+for(const side of ['left','right']) test(side+' empty grip inspects alignment, hands rebase and exits stay blocked',t=>{
+  const {l,r,up,down,step,button,history:h,app,a,b}=inspection(t)
+  const [first,second]=side==='left'?[l,r]:[r,l]
+  const session=h.alignment,coords=session.coordinates.slice()
+  up()
+  button(first,1,true);button(second,1,true)
+  down()
+  first.targetRaySpace.setPosition(1,3,.065)
+  step()
+  sameView(mat())
+  button(first,1,false);button(second,1,false)
+  first.targetRaySpace.setPosition(0,2,.065)
+  second.targetRaySpace.setPosition(3,2,.065)
+  button(first,1,true)
+  first.targetRaySpace.makeRotationZ(Math.PI/2).setPosition(1,2,.065)
+  step()
+  near(v(0,2,0).applyMatrix4(workspace.matrix),v(1,2,0))
+  near(v(1,0,0).applyQuaternion(workspace.quaternion),v(0,1,0))
+  const single=workspace.matrix.clone()
+  button(second,1,true)
+  sameView(single)
+  second.targetRaySpace.setPosition(5,2,.065)
+  step()
+  near(workspace.scale,v(2,2,2))
+  const pair=workspace.matrix.clone()
+  up()
+  assert.equal(app.scene.children[0].visible,false)
+  down()
+  button(r,5,true);button(l,0,true)
+  button(first,1,false)
+  sameView(pair)
+  second.targetRaySpace.elements[13]+=1
+  step()
+  near(workspace.position,v().setFromMatrixPosition(pair).add(v(0,1,0)))
+  button(second,1,false)
+  step()
+  button(r,5,false);button(l,0,false)
+  assert.equal(h.alignment,session)
+  assert.deepEqual(session.coordinates,coords)
+  assert.equal(h.past.length,0)
+  near(a.position,v(4,0,0))
+  near(b.position,v(4,5,6))
+})
+
+test('second grip takes priority, guides follow view, fresh object grab uses new model axes',t=>{
+  const {l,r,step,button,app,a,b,history:h}=inspection(t)
+  const display=guides(workspace),root=workspace.children.at(-1)
+  t.after(()=>display.dispose())
+  const session=h.alignment
+  l.targetRaySpace.setPosition(4,0,.065)
+  button(l,1,true)
+  l.targetRaySpace.setPosition(5,0,.065)
+  step()
+  assert.equal(a.position.x,5)
+  l.targetRaySpace.setPosition(4,0,.065)
+  r.targetRaySpace.setPosition(6,0,.065)
+  button(r,1,true)
+  assert.equal(a.position.x,5)
+  assert.ok(!session.grab)
+  sameView(mat())
+  l.targetRaySpace.setPosition(0,0,.065)
+  r.targetRaySpace.setPosition(0,0,-3.935)
+  step()
+  near(workspace.scale,v(2,2,2))
+  near(v(1,0,0).applyQuaternion(workspace.quaternion),v(0,0,-1))
+  near(v(5,0,0).applyMatrix4(workspace.matrix),v(0,0,-2))
+  display.update(app.selection,'X',session)
+  const sheets=root.children.filter(o=>o.isMesh)
+  for(const [i,sheet] of sheets.entries()){
+    near(sheet.getWorldPosition(v()),v(2.5+1.5*i,3,3.5).applyMatrix4(workspace.matrix))
+  }
+  const lines=root.children.filter(o=>o.isLineSegments)
+  for(const [i,node] of [a,b].entries()) near(lines[i].getWorldPosition(v()),node.getWorldPosition(v()))
+  const pair=workspace.matrix.clone()
+  r.targetRaySpace=null
+  step()
+  sameView(pair)
+  l.targetRaySpace.elements[14]-=2
+  step()
+  assert.equal(a.position.x,5)
+  assert.ok(!session.grab)
+  near(workspace.position,v().setFromMatrixPosition(pair).add(v(0,0,-2)))
+  button(l,1,false)
+  const view=workspace.matrix.clone()
+  l.targetRaySpace.setPosition(a.getWorldPosition(v()).add(v(0,0,.065)))
+  button(l,1,true)
+  assert.ok(session.grab)
+  l.targetRaySpace.elements[14]+=.9
+  step()
+  assert.equal(a.position.x,5)
+  l.targetRaySpace.elements[14]+=.2
+  step()
+  assert.equal(a.position.x,4)
+  button(l,1,false)
+  app.finishAlignment()
+  assert.equal(h.past.length,1)
+  h.apply()
+  near(a.position,v())
+  sameView(view)
+  h.apply(true)
+  near(a.position,v(4,0,0))
+  sameView(view)
 })

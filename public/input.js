@@ -84,10 +84,12 @@ export function controls(app,xr){
   const [left,right]=hands
   const bySide={left,right}
   const viewer=new T.Matrix4()
-  let open=false
+  let open=false,viewing=false
   function finishAlignment(deselect){
     const history=app.history
     if(!history.alignment) return
+    viewing=false
+    manipulate()
     history.alignment.finish(history)
     history.alignment=null
     radial.dismiss()
@@ -170,7 +172,7 @@ export function controls(app,xr){
     // Resolve the modal state before either hand can issue an editor command.
     const wasOpen=radial.open
     const history=app.history
-    const allowed=history.alignment?!history.alignment.grab:!history.locked
+    const allowed=history.alignment?!viewing && !history.alignment.grab:!history.locked
     const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed)
     const alignment=history.alignment
     if(modal || wasOpen){
@@ -183,8 +185,8 @@ export function controls(app,xr){
       }
       if(modal) return hands
     }
-    const locked=alignment?!!alignment.grab:app.history.locked
-    let deselect=false
+    const locked=!allowed
+    let deselect=false,pressedGrip=null
     const modifier=right.ready && !!right.source?.gamepad.buttons[4]?.pressed
     for(const h of hands){
       if(!h.rayPose) continue
@@ -218,13 +220,7 @@ export function controls(app,xr){
         if(h===right && high && !h.high && !locked && app.mesh) deselect=true
         if(alignment){
           h.ball.scale.setScalar(settings[h.side]/1000)
-          if(grip && !h.grip && !alignment.grab){
-            alignment.begin(h,app.model.meshes[meshAt(app.model.meshes,h.point)])
-          }
-          if(alignment.grab?.hand===h){
-            if(grip) alignment.move(h)
-            else alignment.grab=null
-          }
+          if(grip && !h.grip) pressedGrip=h
           if(!locked && trigger && !h.trigger && !modifier && meshAt(app.model.meshes,h.point)<0) deselect=true
           h.grip=grip
           h.trigger=trigger;h.low=low;h.high=high
@@ -264,12 +260,25 @@ export function controls(app,xr){
       }
       h.trigger=trigger;h.low=low;h.high=high
     }
-    if(alignment){
-      if(deselect && !alignment.grab) finishAlignment(true)
-      return hands
-    }
     const a=left.grip?left:right.grip?right:null
     const b=left.grip && right.grip?right:null
+    if(alignment){
+      // Resolve both hands before moving anything. Once the view owns a
+      // gesture, dropping to one hand only rebases the workspace.
+      if(b || !alignment.grab?.hand.grip) alignment.grab=null
+      if(b) viewing=true
+      if(!viewing && pressedGrip){
+        const index=meshAt(app.model.meshes,pressedGrip.point)
+        if(index<0) viewing=true
+        else alignment.begin(pressedGrip,app.model.meshes[index])
+      }
+      if(viewing){
+        manipulate(a,b||undefined)
+        if(!a) viewing=false
+      }else if(alignment.grab) alignment.move(alignment.grab.hand)
+      else if(deselect) finishAlignment(true)
+      return hands
+    }
     if(deselect && !a && !history.locked) app.activate(-1)
     if(!a || open || history.active || app.busy){
       history.endGrip()

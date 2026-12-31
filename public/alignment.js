@@ -42,6 +42,7 @@ function position(row){
 export class Alignment {
   constructor(selection,axis,workspace){
     if(selection.length<2 || !['X','Y','Z'].includes(axis)) throw Error('Invalid alignment selection or axis')
+    this.workspace=workspace
     this.axis=axis
     this.key=axis.toLowerCase()
     this.selection=selection.slice()
@@ -84,6 +85,7 @@ export class Alignment {
   begin(hand,mesh){
     const row=this.byNode.get(mesh?.node)
     if(this.grab || !row || row===this.reference) return
+    this.toModel.setFromMatrix4(this.workspace.matrixWorld).invert()
     this.grab={hand,row,start:row.offset,origin:hand.position.clone()}
   }
   move(hand){
