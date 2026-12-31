@@ -2,6 +2,7 @@ import * as T from './three/three.module.min.js'
 
 export const guideStyle={
   colors:{X:0xff5361,Y:0x4be485,Z:0x509bff},fill:0xc6d9ef,
+  alignmentOpacity:.085,alignmentPadding:1.12,
   symmetryOpacity:.13,outlineOpacity:.55,planeOpacity:.095,lineOpacity:.85,
   padding:1.18,arrowLength:.075,arrowRadius:.032
 }
@@ -106,7 +107,29 @@ export function guides(workspace){
     for(let i=0;i<n;i++) bounds.union(pool[i].bounds)
     guide(mode)
   }
-  function update(mesh,mode){
+  const planes=[]
+  let session
+  function alignmentPlanes(next){
+    if(next===session) return
+    session=next
+    for(const plane of planes) plane.visible=false
+    if(!next) return
+    const {axis,key,coordinates,bounds}=next
+    bounds.getSize(size).multiplyScalar(style.alignmentPadding/2)
+    size[key]=0
+    for(let i=0;i<3;i++){
+      const sheet=planes[i]??=plane(root,style.alignmentOpacity,1)
+      sheet.visible=false
+      if(i && coordinates[i]===coordinates[i-1]) continue
+      sheet.visible=true
+      sheet.material.color.setHex(style.colors[axis])
+      bounds.getCenter(sheet.position)[key]=coordinates[i]
+      fitPlane(sheet,axis,size)
+    }
+  }
+  function update(mesh,mode,alignment=null){
+    alignmentPlanes(alignment)
+    if(alignment) mode='Free'
     if(Array.isArray(mesh)) return boxes(mesh,mode)
     if(count) boxes(null,mode)
     root.visible=!!mesh && (mesh.symmetry!=='Off'||mode!=='Free')
@@ -159,6 +182,7 @@ export function guides(workspace){
   function dispose(){
     lastMesh=null
     root.removeFromParent()
+    for(const sheet of planes) sheet.material.dispose()
     edges.dispose()
     for(const material of lines) material.dispose()
     pool.length=0

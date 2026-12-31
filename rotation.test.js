@@ -152,7 +152,7 @@ test('anisotropic parent rejects shear but permits rigid turns and translation',
   same(node.quaternion,q(z,40).multiply(before.rotation))
 })
 
-test('XR A modifies either hand, B is inert and X/Y replay a whole session',async t=>{
+test('XR A modifies either hand, B is ignored during grips and X/Y replay a whole session',async t=>{
   const {controls}=await import('./public/input.js')
   const {workspace}=await import('./public/view.js')
   const {load}=await import('./public/files.js')
@@ -172,11 +172,12 @@ test('XR A modifies either hand, B is inert and X/Y replay a whole session',asyn
   step()
   for(const hand of sources){
     const grip=hand.gamepad.buttons[1]
-    right[4].pressed=right[5].pressed=true
+    right[4].pressed=true
     step()
     assert.ok(!history.locked)
     grip.pressed=true
     step()
+    right[5].pressed=true
     hand.targetRaySpace.makeRotationZ(.3)
     step()
     same(node.quaternion,new T.Quaternion())
@@ -192,6 +193,7 @@ test('XR A modifies either hand, B is inert and X/Y replay a whole session',asyn
     step()
     hand.targetRaySpace.makeRotationZ(1.2)
     step()
+    right[5].pressed=false
     grip.pressed=false
     step()
     assert.equal(history.past.length,1)

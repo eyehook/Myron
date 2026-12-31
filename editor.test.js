@@ -124,7 +124,7 @@ test('binary files, no traversal or symlink reads, exclusive writes',async t=>{
   assert.deepEqual(names.sort(),['a_edited.glb','a_edited_1.glb'])
   for(const file of ['imports/a.glb',...names.map(n=>'exports/'+n)]) assert.deepEqual(await readFile(dir+'/'+file),body)
 })
-test('simulated XR input freezes capture, blocks held buttons after tracking loss and ignores B',async t=>{
+test('simulated XR input freezes capture, blocks held buttons after tracking loss and deselects with B',async t=>{
   t.after(()=>{workspace.visible=true})
   const {controls}=await import('./public/input.js')
   const {settings}=await import('./public/view.js')
@@ -133,7 +133,7 @@ test('simulated XR input freezes capture, blocks held buttons after tracking los
   const scene=new T.Scene()
   const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
   panel.object.visible=false
-  const app={scene,history:new History(),mesh,menu:{panel,ui:{setValue(id,value){settings[id]=value}}}}
+  const app={scene,history:new History(),mesh,activate(i){this.mesh=model.meshes[i]},menu:{panel,ui:{setValue(id,value){settings[id]=value}}}}
   const xr={addEventListener(){},getCamera:()=>new T.Camera(),getReferenceSpace(){}}
   const tick=controls(app,xr)
   const buttons=Array.from({length:6},()=>({pressed:false}))
@@ -161,6 +161,7 @@ test('simulated XR input freezes capture, blocks held buttons after tracking los
   step()
   buttons[5].pressed=true
   step()
+  assert.equal(app.mesh,undefined)
   assert.equal(panel.object.visible,false)
   assert.equal(workspace.visible,true)
   assert.equal(app.history.active,0)

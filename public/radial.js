@@ -107,7 +107,13 @@ export class RadialMenu {
     this.hover=null
     this.held=false
   }
-  setItems(items){
+  setItems(items,context=this.config){
+    this.context=context
+    if(this.title){
+      this.ring.remove(this.title)
+      this.title.material.dispose()
+    }
+    this.title=null
     this.close()
     for(const material of this.labels.values()){
       material.map.dispose()
@@ -136,10 +142,23 @@ export class RadialMenu {
     const c=this.config,level=this.stack.at(-1)
     const items=this.available?level.filter(this.available):level
     const n=items.length
-    const back=this.stack.length>1
+    const center=this.stack.length===1?this.context.center:null
+    const back=this.stack.length>1 || !!center
     // A chord must fit two circles plus a small gap.
     const radius=Math.max(c.ringRadius,n>1?(c.sphereRadius+.005)/Math.sin(Math.PI/n):0,
       back?c.sphereRadius+c.backRadius+.01:0)
+    const {title,titleColor}=this.context
+    if(title){
+      if(!this.title){
+        const material=this.material(title,undefined,false).clone()
+        material.color.set(titleColor??0xffffff)
+        this.title=new T.Mesh(this.labelPlane,material)
+        this.title.renderOrder=13
+        this.ring.add(this.title)
+      }
+      this.title.scale.set(c.labelSize*7,c.labelSize*1.75,1)
+      this.title.position.y=radius+c.sphereRadius+c.labelSize*1.5
+    }
     this.radius=radius
     this.count=n+Number(back)
     this.hover=null
@@ -149,7 +168,7 @@ export class RadialMenu {
         slot.ball.visible=slot.label.visible=false
         continue
       }
-      const item=i<n?items[i]:null
+      const item=i<n?items[i]:center
       const text=item?item.label:'Back'
       const radio=item?.group!==undefined
       const indicator=radio || item?.toggle!==undefined
@@ -167,11 +186,11 @@ export class RadialMenu {
       slot.on=indicator?this.material(text,true,radio):null
       slot.item=item
       slot.until=0
-      slot.radius=item?c.sphereRadius:c.backRadius
+      slot.radius=i<n?c.sphereRadius:c.backRadius
       ball.visible=label.visible=true
       ball.material=item?this.colors.normal:this.colors.back
       ball.scale.setScalar(slot.radius)
-      if(item){
+      if(i<n){
         const angle=2*Math.PI*i/n
         ball.position.set(radius*Math.sin(angle),radius*Math.cos(angle),0)
       }else ball.position.setScalar(0)

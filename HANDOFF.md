@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 9 is **v0.7.16**. All 80 automated tests passed, including simulated XR selection, nested batch commands, collective snap and reset, resource disposal and GLB inspection. The user tested v0.7.16 on Quest 3 and reported no issues.
+Milestone 10 is **v0.7.17**. All 91 automated tests passed, including simulated XR alignment, nested compensation, guide placement, history and GLB inspection. No Quest was connected for this build. Verify guide opacity and padding, title readability, grip thresholds and frame rate on Quest 3. The user confirmed Milestone 9 on Quest 3.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -17,13 +17,15 @@ Milestone 9 is **v0.7.16**. All 80 automated tests passed, including simulated X
 | 7 | Duplicate, Delete, Apply Transforms and Clear Transforms, plus the flat menu |
 | 8 | Object rotation, relative angular snap and live A modifier |
 | 9 | Ordered multiple selection, collective grips and batch Object commands |
+| 10 | Interactive single-axis alignment and B to deselect all |
 
 ## Interaction decisions to preserve
 
 - Start with no selection and foveation off. Center the workspace 1 m along the initial view and 50 cm down. Keep the grid level.
 - A + either trigger toggles membership on a fresh press. The last member is active. A miss with A held leaves selection intact. A plain trigger replaces a multiple selection. Only a single selection allows vertex editing and symmetry controls. Boxes are white with yellow for active.
 - Grips manipulate the selection around combined model bounds. Transform only the highest selected nodes. Reject unsafe turns collectively. A restores the original arrangement while retaining translation and scale. Duplicate makes siblings in selection order. Delete runs deepest first. Apply preserves selected child resets through compensation nodes. Keep one history entry per command or grip. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
-- B is unassigned. Open Settings from the ring and use Close Settings to return. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
+- B clears selection outside menus and grabs. Object → Align → X/Y/Z centers the white boxes on the yellow reference. Grip one white box to choose among three matching coordinates or use the palm menu for all. Exit retains selection. B or an unmodified empty trigger commits and clears. Keep one history entry. Alignment planes use guideStyle.alignmentOpacity and alignmentPadding.
+- Open Settings from the ring and use Close Settings to return. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
 - One grip translates and rotates around the captured box center. A restores the first grip orientation and suppresses wrist rotation for either hand. Both grips scale, including while A is held. Keep one history entry until both grips release. Angular Snap defaults to 15°. Free snap chooses the nearest compound XYZ model-grid quaternion from the current wrist pose and phase baseline. Skip XY rows using the continuous Z dot bound. Keep snap.test.js as the exhaustive reference. Never accumulate previous snaps. A Y turn followed by an X turn must retain both, within one grip or across grips. Constrained snap rounds relative twist. Unsafe parent-local turns are rejected.
 - The wrist anchors the bottom of an invisible panel. The panel faces the headset as a unit. Buttons, centered labels and the selector are flat and coplanar. Draw the selector over the text. Intersect the right controller's forward ray with the plane so wrist rotation works at a distance. Use that same point for hover, activation and primitive placement.
 - The pointing hand can occlude the menu hand. Freeze the open panel at its last pose and keep the live pointer usable. On pointer loss clear hover and prevent accidental activation when tracking resumes.
@@ -36,6 +38,7 @@ All browser modules below live in [public/](public/).
 | --- | --- |
 | main.js, input.js | XR lifecycle, frame loop, controller routing and radial command definitions |
 | radial.js, menu.js | Reusable palm menu and separate Tactile settings menu, respectively |
+| alignment.js | Cached model bounds, alignment choices and nested translation compensation |
 | selection.js, mesh.js, edit.js | Logical vertices, render buffers, grabs and shared undo/redo |
 | view.js, guides.js, precision.js | Workspace, grid, markers, visual guides, symmetry and constraints |
 | primitives.js, objects.js | Geometry generation and object operations |

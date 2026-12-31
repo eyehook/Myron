@@ -341,7 +341,8 @@ export class History {
   future=[]
   active=0
   grip=null
-  get locked(){return !!(this.active || this.grip)}
+  alignment=null
+  get locked(){return !!(this.active || this.grip || this.alignment)}
   discardFuture(){
     if(!this.future.length) return
     const resources=new Set()
@@ -371,9 +372,12 @@ export class History {
   endGrip(){
     const grip=this.grip
     this.grip=null
-    if(!grip?.rows) return
+    if(grip?.rows) this.recordTransforms(grip.rows)
+  }
+  recordTransforms(rows){
     const changes=[]
-    for(const {node,before} of grip.rows){
+    for(const {node,before} of rows){
+      if(node.position.equals(before.position) && node.scale.equals(before.scale) && node.quaternion.equals(before.rotation)) continue
       turn.copy(before.rotation).invert().multiply(node.quaternion)
       if(node.position.distanceToSquared(before.position)<1e-24 && node.scale.distanceToSquared(before.scale)<1e-24 &&
          Math.hypot(turn.x,turn.y,turn.z)<1e-12) restore(node,before)
@@ -384,7 +388,7 @@ export class History {
     }})
   }
   begin(mesh,hand,mode='Free'){
-    if(this.grip) return
+    if(this.grip || this.alignment) return
     const rows=[],primaries=[]
     const center=new Vector3().setFromMatrixPosition(hand.pose)
     function capture(v,mirrored){

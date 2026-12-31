@@ -21,7 +21,7 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 | Both grips | Scale the selection uniformly. With no selection, move, rotate and scale the workspace. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
 | Right A | Restore the initial grip orientation and hold for translation only with either hand. Both grips still scale. |
-| Right B | Unassigned. |
+| Right B | Deselect all. During alignment, commit first. Menus and active grabs ignore B. |
 | Left X / Y | Undo / redo across meshes. Disabled during grabs. |
 
 Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one object remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
@@ -34,7 +34,7 @@ Cyan markers are free. Direct targets are yellow and mirrored targets are blue-v
 
 ### Palm menu
 
-With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the root.
+With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the previous level.
 
 - **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
@@ -59,6 +59,16 @@ Select an object, turn your left palm up, choose **Object**, then touch a comman
 | **Clear Transforms** | Resets the local position and rotation to zero and scale to one. Geometry and symmetry stay intact. The object can move or change size, and children follow it. |
 
 Apply and Clear keep the selected mesh active. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, the Files panel reports the error.
+
+### Interactive alignment
+
+1. Select two or more objects with **A + Trigger**. Add the reference last so its box is yellow.
+2. Choose **Object → Align → X, Y or Z**. The white boxes immediately center on the reference along that model axis. The colored planes mark its minimum, center and maximum. Snap and movement constraints are suspended.
+3. Lower your palm. Grip inside a white box with either hand and move along the chosen axis. The object jumps to the nearest of three positions where its minimum, center or maximum matches the corresponding reference coordinate. Release to leave it there. Only one grip can adjust an object at a time. Overlapping boxes use the normal targeting order, so an unselected object or the reference can block a grab.
+4. Raise your palm for **Min**, **Center** or **Max** to move all white boxes together. These actions keep the ring open. Lowering the palm hides the ring and keeps alignment active.
+5. Choose **Exit** in the center to commit and keep the selection. To commit and deselect, close the ring and press **B** or pull a trigger in empty space without A. Release grips before exiting. A changed session takes one undo step, including the initial center alignment. Use X after exiting to undo.
+
+Alignment uses model-axis enclosures of the transformed local geometry boxes. The editor subtracts the displacement of the nearest selected ancestor before converting each translation to parent coordinates. This holds selected descendants in place during individual adjustments, including a nested reference. Unselected children follow their parents. Singular transforms, detached objects, nonfinite positions and manually managed selected matrices are unsupported. The editor checks all combinations before moving anything. Ending XR commits the current placement.
 
 ### Precision editing
 
@@ -111,6 +121,7 @@ const modal = menu.update(headPose, hands, allowed)
 
 - `hands` is keyed by handedness. The anchor supplies `gripPose` from WebXR gripSpace. The pointer supplies `rayPose` from targetRaySpace and boolean `pressed`. Pass absolute poses in metres. Reuse matrices and the hands object. The optional fourth update argument is a monotonic timestamp in milliseconds.
 - `update` returns the current `menu.open` flag. Passing false for `allowed` closes the ring. The host must sample both hands before processing editor input and suppress held controls on exit. Only a new trigger press inside a circle activates it.
+- Pass `{title, titleColor, center: {label, action}}` in the constructor options or as the second argument to `setItems`. All three fields are optional. The title sits above the hit targets. The center action appears at the root and submenus retain Back.
 - Supply arrays of `{label, children}`, `{label, action}` or `{label, toggle}`. Back is generated automatically. The action callback gets the identifier and current world-space selector center. Copy the vector if retaining it beyond this frame.
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.

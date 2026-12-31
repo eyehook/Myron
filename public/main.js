@@ -28,6 +28,7 @@ rebuild()
 const app={scene,selection:[],history:new History(),
   get mesh(){return this.selection.at(-1)},
   install(model,name){
+    this.finishAlignment?.()
     if(this.model){
       workspace.remove(this.model.scene)
       this.history.dispose(this.model.scene)
@@ -109,7 +110,7 @@ renderer.setAnimationLoop((now,frame)=>{
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now
   workspace.updateMatrixWorld()
-  precisionGuides.update(app.selection.length>1?app.selection:app.mesh,settings.constraint)
+  precisionGuides.update(app.selection.length>1?app.selection:app.mesh,settings.constraint,app.history.alignment)
   app.dots?.draw(hands)
   renderer.render(scene,camera)
 })

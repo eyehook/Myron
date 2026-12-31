@@ -1,4 +1,6 @@
 import * as T from './three/three.module.min.js'
+import {Alignment} from './alignment.js'
+import {guideStyle} from './guides.js'
 import {RadialMenu} from './radial.js'
 import {primitives,addPrimitive} from './primitives.js'
 import {operate} from './objects.js'
@@ -14,7 +16,8 @@ export const radialItems=[
     {label:'Duplicate',action:'duplicate'},
     {label:'Delete',action:'delete'},
     {label:'Apply Transforms',action:'apply'},
-    {label:'Clear Transforms',action:'clear'}
+    {label:'Clear Transforms',action:'clear'},
+    {label:'Align',multiple:true,children:['X','Y','Z'].map(label=>({label,action:'align'+label}))}
   ]},
   {label:'Symmetry',single:true,requiresMesh:true,children:options('symmetry',symmetryModes)},
   {label:'Constraint',children:options('constraint',constraints)},
@@ -42,12 +45,21 @@ function validPose(pose){
 export function controls(app,xr){
   const {panel,ui}=app.menu
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
-    if(id==='settings'){
+    if(app.history.alignment){
+      if(id==='exit') finishAlignment(false)
+      else app.history.alignment.all(id)
+    }else if(id==='settings'){
       radial.dismiss()
       toggle()
     }else{
       try{
-        if(Object.hasOwn(primitives,id)) addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
+        if(id.startsWith('align')){
+          const axis=id.at(-1)
+          app.history.alignment=new Alignment(app.selection,axis,workspace)
+          radial.setItems(['Min','Center','Max'].map((label,action)=>({label,action})),{
+            title:'Align '+axis,titleColor:guideStyle.colors[axis],center:{label:'Exit',action:'exit'}
+          })
+        }else if(Object.hasOwn(primitives,id)) addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
         else operate(app,id)
         radial.dismiss()
       }catch(error){
@@ -58,7 +70,8 @@ export function controls(app,xr){
       }
     }
   },{
-    available:item=>!item.requiresMesh || (!!app.mesh && (!item.single || !(app.selection?.length>1))),
+    available:item=>item.multiple?app.selection?.length>1:
+      !item.requiresMesh || (!!app.mesh && (!item.single || !(app.selection?.length>1))),
     getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
     onOption:(group,value)=>{
       if(group==='symmetry') setSymmetry(app.mesh,value)
@@ -72,7 +85,22 @@ export function controls(app,xr){
   const bySide={left,right}
   const viewer=new T.Matrix4()
   let open=false
+  function finishAlignment(deselect){
+    const history=app.history
+    if(!history.alignment) return
+    history.alignment.finish(history)
+    history.alignment=null
+    radial.dismiss()
+    radial.setItems(radialItems)
+    for(const h of hands){
+      h.ready=h.grip=false
+      h.waitAxis=true
+    }
+    if(deselect) app.activate(-1)
+  }
+  app.finishAlignment=()=>finishAlignment(false)
   function clear(h){
+    if(app.history.alignment?.grab?.hand===h) app.history.alignment.grab=null
     app.history.end(h)
     h.inside.clear()
     h.mirrored.clear()
@@ -96,6 +124,7 @@ export function controls(app,xr){
   }
   app.menu.close=()=>{if(open) toggle()}
   xr.addEventListener('sessionend',()=>{
+    finishAlignment(false)
     radial.close()
     app.viewer=null
     app.history.endGrip()
@@ -140,7 +169,10 @@ export function controls(app,xr){
     }
     // Resolve the modal state before either hand can issue an editor command.
     const wasOpen=radial.open
-    const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&!app.history.locked)
+    const history=app.history
+    const allowed=history.alignment?!history.alignment.grab:!history.locked
+    const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed)
+    const alignment=history.alignment
     if(modal || wasOpen){
       for(const h of hands){
         h.group.visible=false
@@ -151,12 +183,14 @@ export function controls(app,xr){
       }
       if(modal) return hands
     }
+    const locked=alignment?!!alignment.grab:app.history.locked
+    let deselect=false
     const modifier=right.ready && !!right.source?.gamepad.buttons[4]?.pressed
     for(const h of hands){
       if(!h.rayPose) continue
       const {buttons,axes}=h.source.gamepad
       const trigger=!!buttons[0]?.pressed,grip=!!buttons[1]?.pressed
-      const low=!!buttons[4]?.pressed,high=h===left && !!buttons[5]?.pressed
+      const low=!!buttons[4]?.pressed,high=!!buttons[5]?.pressed
       h.pose.copy(h.rayPose)
       h.direction.set(0,0,-1).transformDirection(h.pose)
       h.position.setFromMatrixPosition(h.pose)
@@ -181,6 +215,21 @@ export function controls(app,xr){
         h.beam.position.z=-h.beam.scale.y/2
         h.radius=settings[h.side]
       }else if(!app.busy){
+        if(h===right && high && !h.high && !locked && app.mesh) deselect=true
+        if(alignment){
+          h.ball.scale.setScalar(settings[h.side]/1000)
+          if(grip && !h.grip && !alignment.grab){
+            alignment.begin(h,app.model.meshes[meshAt(app.model.meshes,h.point)])
+          }
+          if(alignment.grab?.hand===h){
+            if(grip) alignment.move(h)
+            else alignment.grab=null
+          }
+          if(!locked && trigger && !h.trigger && !modifier && meshAt(app.model.meshes,h.point)<0) deselect=true
+          h.grip=grip
+          h.trigger=trigger;h.low=low;h.high=high
+          continue
+        }
         if(h===left){
           if(low&&!h.low) app.history.apply()
           if(high&&!h.high) app.history.apply(true)
@@ -215,9 +264,13 @@ export function controls(app,xr){
       }
       h.trigger=trigger;h.low=low;h.high=high
     }
-    const history=app.history
+    if(alignment){
+      if(deselect && !alignment.grab) finishAlignment(true)
+      return hands
+    }
     const a=left.grip?left:right.grip?right:null
     const b=left.grip && right.grip?right:null
+    if(deselect && !a && !history.locked) app.activate(-1)
     if(!a || open || history.active || app.busy){
       history.endGrip()
       manipulate()

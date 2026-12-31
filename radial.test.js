@@ -224,8 +224,10 @@ test('XR modal routing preserves selection, blocks shortcuts and waits for relea
   assert.equal(app.mesh,mesh)
   assert.equal(history.past.length,0)
   assert.ok(workspace.matrix.equals(start))
+  app.activate=i=>{assert.equal(i,-1);app.mesh=undefined}
   buttons[5].pressed=true
   step()
+  assert.equal(app.mesh,undefined)
   assert.ok(!panel.object.visible)
   buttons[5].pressed=false
   up()
@@ -364,7 +366,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   let value='Free',selected=false
   const changes=[]
   const {menu,step,click}=fixture({
-    available:item=>!item.requiresMesh||selected,
+    available:item=>!item.multiple && (!item.requiresMesh||selected),
     getToggle:()=>false,
     getOption:()=>value,
     onOption:(group,next)=>{changes.push([group,next]);value=next}
@@ -557,4 +559,26 @@ test('selector circle center stays in the plane defined by button centers at bot
     near(menu.pointer.getWorldPosition(vec()),target)
     assert.ok(Math.abs(plane.distanceToPoint(menu.pointer.getWorldPosition(vec())))<1e-7)
   }
+})
+
+test('generic root center action, noninteractive title and nested Back coexist',()=>{
+  const {menu,step,click,actions,ray}=fixture()
+  menu.setItems([{label:'More',children:[{label:'One',action:1}]}],{
+    title:'Tools',titleColor:0x88ccff,center:{label:'Done',action:'done'}
+  })
+  step()
+  assert.equal(menu.title.material.color.getHex(),0x88ccff)
+  ray.setPosition(menu.ring.localToWorld(menu.title.position.clone()).add(vec(0,0,.3)))
+  step();step(true)
+  assert.equal(menu.hover,null)
+  click(0)
+  assert.equal(menu.slots[1].item,null)
+  click(1)
+  assert.equal(menu.slots[1].item.label,'Done')
+  near(menu.slots[1].ball.position,vec())
+  click(1)
+  step(true)
+  assert.deepEqual(actions,['done'])
+  menu.setItems(testMenu)
+  assert.equal(menu.title,null)
 })
