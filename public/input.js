@@ -1,6 +1,7 @@
 import * as T from './three/three.module.min.js'
 import {RadialMenu} from './radial.js'
 import {primitives,addPrimitive} from './primitives.js'
+import {operate} from './objects.js'
 import {query,meshAt} from './edit.js'
 import {workspace,settings,limits,manipulate} from './view.js'
 import {setSymmetry,symmetryModes,constraints} from './precision.js'
@@ -9,6 +10,12 @@ const options=(group,values)=>values.map(value=>({label:value,group,value}))
 export const radialItems=[
   {label:'Add',children:Object.keys(primitives).map(label=>({label,action:label}))},
   {label:'Snap',toggle:'snap'},
+  {label:'Object',requiresMesh:true,children:[
+    {label:'Duplicate',action:'duplicate'},
+    {label:'Delete',action:'delete'},
+    {label:'Apply Transforms',action:'apply'},
+    {label:'Clear Transforms',action:'clear'}
+  ]},
   {label:'Symmetry',requiresMesh:true,children:options('symmetry',symmetryModes)},
   {label:'Constraint',children:options('constraint',constraints)},
   {label:'Settings',action:'settings'}
@@ -39,8 +46,16 @@ export function controls(app,xr){
       radial.dismiss()
       toggle()
     }else{
-      addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
-      radial.dismiss()
+      try{
+        if(Object.hasOwn(primitives,id)) addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
+        else operate(app,id)
+        radial.dismiss()
+      }catch(error){
+        radial.dismiss()
+        toggle()
+        ui.setValue('tab','Files')
+        app.menu.status(error.message)
+      }
     }
   },{
     available:item=>!item.requiresMesh || !!app.mesh,

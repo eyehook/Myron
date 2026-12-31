@@ -1,0 +1,257 @@
+import * as T from './three/three.module.min.js'
+import {MeshData} from './mesh.js'
+import {transform,restore} from './edit.js'
+
+const identity=new T.Matrix4()
+const reset=transform(new T.Object3D())
+const symmetry=mesh=>({symmetry:mesh.symmetry,pairs:mesh.pairs?.slice()??null})
+
+function insert(parent,node,index){
+  parent.add(node)
+  const children=parent.children
+  children.splice(index,0,children.pop())
+}
+
+function duplicate(app,mesh){
+  const {node,parts}=mesh,{scene,meshes}=app.model
+  const parent=node.parent,copy=node.clone(false)
+  const materials=new Map()
+  function cloneMaterial(m){
+    if(!materials.has(m)) materials.set(m,m.clone())
+    return materials.get(m)
+  }
+  const copies=parts.map(part=>{
+    const next=part===node?copy:part.clone(false)
+    next.geometry=part.geometry.clone()
+    next.material=Array.isArray(part.material)?part.material.map(cloneMaterial):cloneMaterial(part.material)
+    if(next!==copy) copy.add(next)
+    return next
+  })
+  const base=(node.name||mesh.frame.name||'Mesh').replace(/\.\d{3,}$/,'')
+  let i=1
+  do copy.name=base+'.'+String(i++).padStart(3,'0')
+  while(scene.getObjectByName(copy.name))
+  const created=new MeshData(copies,copy,null,mesh)
+  const state=symmetry(mesh)
+  return {created,replay(forward){
+    if(forward){
+      Object.assign(created,state)
+      parent.add(copy)
+      meshes.push(created)
+      copy.updateWorldMatrix(true,true)
+    }else{
+      parent.remove(copy)
+      meshes.splice(meshes.indexOf(created),1)
+    }
+    app.refreshMeshes(forward?created:mesh)
+  }}
+}
+
+// GLTFLoader groups material primitives in a single frame. Only those
+// render parts belong to this operation, never other child objects.
+function descendants(mesh){
+  const children=mesh.node.children.filter(child=>!mesh.parts.includes(child))
+  for(const part of mesh.parts) if(part!==mesh.node){
+    if(part.parent!==mesh.node || !localMatrix(part).equals(identity)) throw Error('Unsupported primitive frame')
+    children.push(...part.children)
+  }
+  return children
+}
+
+function deletion(app,mesh){
+  const {node}=mesh,parent=node.parent,meshes=app.model.meshes
+  const index=meshes.indexOf(mesh),order=parent.children.indexOf(node)
+  const children=descendants(mesh).map(child=>({child,parent:child.parent,index:child.parent.children.indexOf(child)}))
+  const carrier=new T.Group()
+  carrier.name='ParentTransform'
+  restore(carrier,transform(node))
+  const state=symmetry(mesh)
+  return {deleted:mesh,replay(forward){
+    if(forward){
+      parent.remove(node)
+      if(children.length){
+        insert(parent,carrier,order)
+        for(const {child} of children) carrier.add(child)
+        carrier.updateWorldMatrix(true,true)
+      }
+      meshes.splice(index,1)
+    }else{
+      parent.remove(carrier)
+      insert(parent,node,order)
+      for(const entry of children) insert(entry.parent,entry.child,entry.index)
+      node.updateWorldMatrix(true,true)
+      meshes.splice(index,0,mesh)
+      Object.assign(mesh,state)
+    }
+    app.refreshMeshes(forward?undefined:mesh)
+  }}
+}
+
+function localMatrix(node){
+  if(node.matrixAutoUpdate) node.updateMatrix()
+  return node.matrix
+}
+
+function compensation(mesh,matrix){
+  return descendants(mesh).map(child=>{
+    const combined=new T.Matrix4().multiplyMatrices(matrix,localMatrix(child))
+    if(!combined.elements.every(Number.isFinite)) throw Error('Invalid child transform')
+    const before=transform(child),after=transform(child)
+    combined.decompose(after.position,after.rotation,after.scale)
+    const check=new T.Matrix4().compose(after.position,after.rotation,after.scale)
+    // Keep an extra TRS level when combining these rotations and scales
+    // would otherwise require decomposing shear.
+    const exact=combined.elements.every((v,i)=>Math.abs(check.elements[i]-v)<=1e-12*Math.max(1,Math.abs(v)))
+    if(exact && child.matrixAutoUpdate) return forward=>restore(child,forward?after:before)
+    const carrier=new T.Group(),parent=child.parent,index=parent.children.indexOf(child)
+    carrier.name='ChildTransform'
+    restore(carrier,transform(mesh.node))
+    return forward=>{
+      if(forward){
+        carrier.add(child)
+        insert(parent,carrier,index)
+      }else{
+        parent.remove(carrier)
+        insert(parent,child,index)
+      }
+    }
+  })
+}
+
+function captureGeometry(mesh,flip){
+  const points=new Float64Array(mesh.vertices.length*3)
+  let count=0
+  for(const v of mesh.vertices){
+    v.p.toArray(points,v.id*3)
+    count+=v.fans.length
+  }
+  const fans=new Float64Array(count*6)
+  let offset=0
+  for(const v of mesh.vertices) for(const fan of v.fans){
+    fan.n.toArray(fans,offset)
+    fan.base.toArray(fans,offset+3)
+    offset+=6
+  }
+  const buffers=mesh.parts.map(({geometry:g})=>{
+    const {position,normal,tangent}=g.attributes
+    return {position:position.array.slice(),normal:normal.array.slice(),
+      tangent:tangent?.array.slice(),index:flip?g.index.array.slice():null}
+  })
+  return {points,fans,buffers}
+}
+
+function bake(mesh,matrix,flip){
+  const normalMatrix=new T.Matrix3().getNormalMatrix(matrix)
+  const tmp=new T.Vector3()
+  const points=new Float64Array(mesh.vertices.length*3)
+  for(const v of mesh.vertices) tmp.copy(v.p).applyMatrix4(matrix).toArray(points,v.id*3)
+  const positions=new Map()
+  const buffers=mesh.parts.map(({geometry:g})=>{
+    const {position,normal,tangent}=g.attributes
+    if(tangent && (tangent.isInterleavedBufferAttribute || tangent.itemSize!==4 ||
+       tangent.count!==position.count || !(tangent.array instanceof Float32Array))){
+      throw Error('Unsupported tangent layout')
+    }
+    const p=new Float32Array(position.count*3),n=new Float32Array(normal.count*3)
+    const t=tangent?new Float32Array(tangent.count*4):null
+    positions.set(g,p)
+    for(let i=0;i<position.count;i++){
+      tmp.fromBufferAttribute(position,i).applyMatrix4(matrix).toArray(p,i*3)
+      tmp.fromBufferAttribute(normal,i).applyNormalMatrix(normalMatrix)
+      if(!tmp.lengthSq()) throw Error('Invalid surface normal')
+      tmp.toArray(n,i*3)
+      if(t){
+        tmp.fromBufferAttribute(tangent,i).transformDirection(matrix).toArray(t,i*4)
+        t[i*4+3]=tangent.getW(i)*(flip?-1:1)
+      }
+    }
+    const index=flip?g.index.array.slice():null
+    if(index) for(let i=0;i<index.length;i+=3){
+      const j=index[i+1]
+      index[i+1]=index[i+2]
+      index[i+2]=j
+    }
+    return {position:p,normal:n,tangent:t,index}
+  })
+  for(const v of mesh.vertices){
+    tmp.fromArray(points,v.id*3)
+    for(const {g,i} of v.slots) tmp.toArray(positions.get(g),i*3)
+  }
+  for(const b of buffers) for(const a of [b.position,b.normal,b.tangent]){
+    if(a && !a.every(Number.isFinite)) throw Error('Invalid baked geometry')
+  }
+  return {points,buffers}
+}
+
+function writeGeometry(mesh,state,flip){
+  for(const v of mesh.vertices) v.p.fromArray(state.points,v.id*3)
+  if(flip) for(const {vs} of mesh.triangles){
+    const b=vs[1]
+    vs[1]=vs[2]
+    vs[2]=b
+  }
+  mesh.parts.forEach(({geometry:g},i)=>{
+    const data=state.buffers[i]
+    for(const key of ['position','normal','tangent','index']){
+      if(!data[key]) continue
+      const attr=key==='index'?g.index:g.attributes[key]
+      attr.array.set(data[key])
+      attr.needsUpdate=true
+    }
+  })
+  // Recompute face normals and geometric smoothing references only.
+  mesh.sync(mesh.vertices,true,false)
+  let offset=0
+  for(const v of mesh.vertices) for(const fan of v.fans){
+    if(state.fans){
+      fan.n.fromArray(state.fans,offset)
+      fan.base.fromArray(state.fans,offset+3)
+      offset+=6
+    }else{
+      const {g,i}=fan.slots[0]
+      fan.n.fromBufferAttribute(g.attributes.normal,i)
+    }
+  }
+}
+
+function resetOperation(app,mesh,apply){
+  const {node}=mesh,matrix=localMatrix(node),unchanged=matrix.equals(identity)
+  if(unchanged && (!apply || mesh.symmetry==='Off')) return
+  const before=transform(node),state=apply?symmetry(mesh):null
+  let original,baked,children,flip
+  if(apply && !unchanged){
+    const det=matrix.determinant()
+    if(!det || !Number.isFinite(det) || !matrix.elements.every(Number.isFinite)) throw Error('Invalid or singular transform')
+    flip=det<0
+    children=compensation(mesh,matrix)
+    baked=bake(mesh,matrix,flip)
+    original=captureGeometry(mesh,flip)
+  }
+  return {replay(forward){
+    if(baked){
+      writeGeometry(mesh,forward?baked:original,flip)
+      for(const change of children) change(forward)
+    }
+    if(apply) Object.assign(mesh,forward?{symmetry:'Off',pairs:null}:state)
+    restore(node,forward?reset:before)
+    app.refreshMeshes(mesh)
+  }}
+}
+
+export function operate(app,action){
+  const {mesh,history}=app
+  if(!mesh || app.busy || history.locked) return false
+  if(!mesh.node.matrixAutoUpdate) throw Error('Unsupported manual transform')
+  let op
+  switch(action){
+    case 'duplicate': op=duplicate(app,mesh);break
+    case 'delete': op=deletion(app,mesh);break
+    case 'apply': op=resetOperation(app,mesh,true);break
+    case 'clear': op=resetOperation(app,mesh,false);break
+    default: throw Error('Unknown object operation')
+  }
+  if(!op) return false
+  op.replay(true)
+  history.record(op)
+  return true
+}

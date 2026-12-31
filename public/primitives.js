@@ -126,5 +126,5 @@ export function addPrimitive(app,type,workspace,tip,step){
     app.refreshMeshes(present?created:previous)
   }
   setPresent(true)
-  app.history.record({created,setPresent})
+  app.history.record({created,replay:setPresent})
 }

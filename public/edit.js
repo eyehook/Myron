@@ -64,11 +64,11 @@ export function snap(point,step){
   return point.divideScalar(step).round().multiplyScalar(step)
 }
 
-function transform(node){
+export function transform(node){
   return {position:node.position.clone(),rotation:node.quaternion.clone(),scale:node.scale.clone()}
 }
 
-function restore(node,state){
+export function restore(node,state){
   node.position.copy(state.position)
   node.quaternion.copy(state.rotation)
   node.scale.copy(state.scale)
@@ -153,6 +153,16 @@ function writePosition(mesh,row,p,changed){
   }
 }
 
+// A detached creation owns its buffers and cloned materials. Only a complete
+// scene teardown releases texture references shared with other objects.
+function collectResources(part,resources,textures){
+  if(part.geometry) resources.add(part.geometry)
+  for(const material of [part.material].flat()) if(material){
+    resources.add(material)
+    if(textures) for(const value of Object.values(material)) if(value?.isTexture) resources.add(value)
+  }
+}
+
 export class History {
   past=[]
   future=[]
@@ -160,11 +170,23 @@ export class History {
   grip=null
   get locked(){return !!(this.active || this.grip)}
   discardFuture(){
+    if(!this.future.length) return
+    const resources=new Set()
     for(const op of this.future) if(op.created){
-      op.created.node.geometry.dispose()
-      op.created.node.material.dispose()
+      for(const part of op.created.parts) collectResources(part,resources,false)
     }
     this.future.length=0
+    for(const resource of resources) resource.dispose()
+  }
+  dispose(scene){
+    const resources=new Set()
+    scene.traverse(part=>collectResources(part,resources,true))
+    for(const stack of [this.past,this.future]) for(const op of stack){
+      const mesh=op.created||op.deleted
+      if(mesh) for(const part of mesh.parts) collectResources(part,resources,true)
+    }
+    this.past.length=this.future.length=0
+    for(const resource of resources) resource.dispose()
   }
   record(op){
     this.discardFuture()
@@ -292,7 +314,7 @@ export class History {
     if(this.locked) return
     const op=(redo?this.future:this.past).pop()
     if(!op) return
-    if(op.created) op.setPresent(redo)
+    if(op.replay) op.replay(redo)
     else if(op.node) restore(op.node,redo?op.after:op.before)
     else op.mesh.sync(op.edits.map(row=>{
       const v=op.mesh.vertices[row.id]

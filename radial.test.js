@@ -26,7 +26,7 @@ function fixture(options={}){
   }
   function aim(i){
     const p=menu.ring.localToWorld(menu.slots[i].ball.position.clone())
-    ray.setPosition(p.sub(menu.forward.clone().multiplyScalar(menu.config.pointerLength)))
+    ray.setPosition(p.sub(menu.forward.clone().multiplyScalar(.4)))
   }
   function click(i){
     aim(i)
@@ -36,7 +36,7 @@ function fixture(options={}){
   return {scene,menu,head,off,anchor,main,ray,step,aim,click,actions}
 }
 
-test('palm thresholds, wrist pivot, head-facing tilt and configurable tip',()=>{
+test('palm thresholds, wrist pivot, head-facing tilt and flat selector',()=>{
   const {menu,anchor,head,step,ray}=fixture({ringRadius:.16,clearance:.1,pointerDirection:[1,0,0]})
   const tilt=angle=>anchor.makeRotationZ(T.MathUtils.degToRad(90-angle)).setPosition(1,1,1)
   tilt(45)
@@ -45,13 +45,17 @@ test('palm thresholds, wrist pivot, head-facing tilt and configurable tip',()=>{
   head.makeRotationX(1).setPosition(3,2,1)
   ray.makeRotationZ(Math.PI/2)
   assert.equal(step(),true)
-  near(menu.tip,vec(0,.125,0))
-  near(menu.pointer.localToWorld(vec(0,.125,0)),menu.tip)
+  const normal=menu.ring.getWorldDirection(vec())
+  const expected=vec(0,menu.ring.position.dot(normal)/normal.y,0)
+  near(menu.tip,expected)
+  assert.equal(menu.pointer.geometry.type,'CircleGeometry')
+  near(menu.pointer.getWorldPosition(vec()),menu.tip)
+  near(menu.pointer.getWorldScale(vec()),vec(.006,.006,.006))
   function checkFacing(){
     for(const {ball,label} of menu.slots){
-      near(label.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(ball.getWorldPosition(vec())).normalize())
+      near(label.getWorldDirection(vec()),menu.ring.getWorldDirection(vec()))
       near(label.getWorldPosition(vec()),ball.getWorldPosition(vec()))
-      assert.ok(label.renderOrder>menu.pointer.renderOrder)
+      assert.ok(menu.pointer.renderOrder>label.renderOrder)
     }
     near(menu.ring.localToWorld(vec(0,-.16,0)),vec(1,1.133,1))
     near(menu.ring.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(menu.ring.position).normalize())
@@ -74,7 +78,7 @@ test('palm thresholds, wrist pivot, head-facing tilt and configurable tip',()=>{
   assert.ok(!menu.pointer.visible)
 })
 
-test('each label faces the headset at both lateral extremes, including Back',()=>{
+test('buttons and labels stay flat on the panel at both lateral extremes, including Back',()=>{
   const {menu,anchor,head,step,click}=fixture()
   step()
   click(0)
@@ -85,7 +89,12 @@ test('each label faces the headset at both lateral extremes, including Back',()=
     for(const {ball,label} of menu.slots){
       const center=ball.getWorldPosition(vec())
       near(label.getWorldPosition(vec()),center)
-      near(label.getWorldDirection(vec()),vec().setFromMatrixPosition(head).sub(center).normalize())
+      assert.equal(ball.geometry.type,'CircleGeometry')
+      for(const mesh of [ball,label,menu.pointer]){
+        assert.equal(mesh.parent,menu.ring)
+        assert.equal(mesh.position.z,0)
+        assert.ok(mesh.quaternion.equals(new T.Quaternion()))
+      }
     }
   }
 })
@@ -273,7 +282,7 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 })
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
-  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Symmetry','Constraint','Settings'])
+  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Object','Symmetry','Constraint','Settings'])
   assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
@@ -328,13 +337,13 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   left.gripSpace.identity()
   step()
   up()
-  click(.0676,.145)
+  click(0,.123)
   click(.115,.238)
   assert.equal(app.mesh.symmetry,'X')
   assert.ok(app.mesh.pairs.every(i=>i>=0))
   assert.equal(settings.constraint,'X')
   click(0,.238)
-  click(-.1094,.2735)
+  click(-.0996,.2955)
   assert.ok(panel.object.visible)
   step()
   buttons[5].pressed=true
@@ -381,9 +390,13 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   menu.close()
   selected=true
   step()
-  assert.equal(menu.count,5)
-  assert.equal(menu.slots[2].item.label,'Symmetry')
+  assert.equal(menu.count,6)
+  assert.equal(menu.slots[2].item.label,'Object')
   click(2)
+  assert.deepEqual(menu.slots.slice(0,4).map(s=>s.item.label),['Duplicate','Delete','Apply Transforms','Clear Transforms'])
+  click(4)
+  assert.equal(menu.slots[3].item.label,'Symmetry')
+  click(3)
   assert.equal(menu.count,5)
   click(3)
   assert.deepEqual(changes.at(-1),['symmetry','Z'])
@@ -434,4 +447,112 @@ test('occluded anchor keeps live pointer, navigation and fresh presses at the fr
   assert.equal(menu.stack.length,1)
   near(menu.ring.position,position)
   assert.ok(menu.ring.quaternion.equals(rotation))
+})
+
+test('XR Object actions dismiss and suppress menu and held triggers without changing global settings',async t=>{
+  const model=await load('Cube'),history=new History(),initial=model.meshes[0]
+  const prior={snap:settings.snap,constraint:settings.constraint}
+  settings.snap=true
+  settings.constraint='XZ'
+  t.after(()=>Object.assign(settings,prior))
+  initial.node.position.set(.013,.62,.057)
+  model.scene.updateMatrixWorld(true)
+  const app={scene:new T.Scene(),model,mesh:initial,history,reset(){},
+    menu:{panel:{removePointer(){}},ui:{}},refreshMeshes(m){this.mesh=m},
+    activate(){assert.fail('trigger leaked')}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  const sources=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat(),
+    gamepad:{axes:[],buttons:[{pressed:false}]}}))
+  const [left,right]=sources
+  const pose=m=>({transform:{matrix:m.elements}})
+  const frame={session:{inputSources:sources,visibilityState:'visible'},getPose:pose,
+    getViewerPose:()=>pose(mat().setPosition(0,.238,.6))}
+  function step(pressed){
+    right.gamepad.buttons[0].pressed=pressed
+    return tick(frame,.01)[1]
+  }
+  function action(x,y){
+    left.gripSpace.identity()
+    step(false)
+    left.gripSpace.makeRotationZ(Math.PI/2)
+    right.targetRaySpace.setPosition(.0996,.1805,.125)
+    step(false)
+    assert.ok(!step(true).group.visible)
+    right.targetRaySpace.setPosition(x,y,.125)
+    step(false)
+    assert.ok(step(true).group.visible)
+    assert.ok(step(true).group.visible)
+    assert.ok(!history.locked)
+    assert.ok(step(false).group.visible)
+  }
+  action(0,.353)
+  const copy=app.mesh
+  assert.notEqual(copy,initial)
+  near(copy.node.position,initial.node.position)
+  action(0,.123)
+  near(copy.node.position,vec())
+  assert.equal(copy.symmetry,'Off')
+  history.apply()
+  action(-.115,.238)
+  near(copy.node.position,vec())
+  near(copy.vertices[0].p,initial.vertices[0].p)
+  action(.115,.238)
+  assert.equal(app.mesh,undefined)
+  assert.equal(model.meshes.length,1)
+  assert.equal(history.past.length,3)
+  assert.equal(settings.constraint,'XZ')
+  assert.equal(settings.snap,true)
+})
+
+test('selector follows wrist rotation on a tilted ring even during anchor occlusion',()=>{
+  const {menu,step,head,off,ray,actions}=fixture()
+  head.setPosition(.4,.7,.6)
+  step()
+  const normal=menu.ring.getWorldDirection(vec())
+  const origin=menu.ring.position.clone().addScaledVector(normal,.55)
+  for(const i of [0,2]){
+    const target=menu.ring.localToWorld(menu.slots[i].ball.position.clone())
+    ray.lookAt(origin,target,vec(0,1,0)).setPosition(origin)
+    step()
+    near(menu.pointer.getWorldPosition(vec()),target)
+    near(menu.tip,target)
+    assert.equal(menu.hover,menu.slots[i])
+    off.gripPose=null
+  }
+  step(true)
+  assert.deepEqual(actions,['test.c'])
+})
+
+test('parallel and backward rays clear the selector and cannot activate a stale hit',()=>{
+  const {menu,step,aim,ray,actions}=fixture()
+  step()
+  aim(2)
+  step()
+  assert.equal(menu.hover,menu.slots[2])
+  const origin=vec().setFromMatrixPosition(ray)
+  for(const angle of [Math.PI/2,Math.PI]){
+    ray.makeRotationY(angle).setPosition(origin)
+    step(true)
+    assert.equal(menu.pointer.visible,false)
+    assert.equal(menu.hover,null)
+    step()
+  }
+  assert.deepEqual(actions,[])
+})
+
+test('selector circle center stays in the plane defined by button centers at both edges',()=>{
+  const {menu,head,step,ray}=fixture()
+  head.setPosition(.45,.65,.8)
+  step()
+  const centers=menu.slots.slice(0,menu.count).map(s=>s.ball.getWorldPosition(vec()))
+  const plane=new T.Plane().setFromCoplanarPoints(...centers)
+  const origin=vec(.25,.25,1.2)
+  for(const side of [-1,1]){
+    const target=menu.ring.localToWorld(vec(side*menu.radius,0,0))
+    ray.lookAt(origin,target,vec(0,1,0)).setPosition(origin)
+    step()
+    assert.ok(menu.pointer.visible)
+    near(menu.pointer.getWorldPosition(vec()),target)
+    assert.ok(Math.abs(plane.distanceToPoint(menu.pointer.getWorldPosition(vec())))<1e-7)
+  }
 })

@@ -27,15 +27,8 @@ rebuild()
 const app={scene,history:new History(),
   install(model,name){
     if(this.model){
-      this.history.discardFuture()
       workspace.remove(this.model.scene)
-      this.model.scene.traverse(o=>{
-        o.geometry?.dispose()
-        for(const m of [o.material].flat()) if(m){
-          for(const t of Object.values(m)) if(t?.isTexture) t.dispose()
-          m.dispose()
-        }
-      })
+      this.history.dispose(this.model.scene)
     }
     this.model=model
     this.name=name
@@ -113,4 +106,13 @@ renderer.setAnimationLoop((now,frame)=>{
   precisionGuides.update(app.mesh,settings.constraint)
   app.dots?.draw(hands)
   renderer.render(scene,camera)
+})
+
+window.addEventListener('pagehide',event=>{
+  if(event.persisted) return
+  renderer.setAnimationLoop(null)
+  app.dots?.dispose()
+  precisionGuides.dispose()
+  app.history.dispose(app.model.scene)
+  renderer.dispose()
 })

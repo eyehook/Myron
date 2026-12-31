@@ -66,7 +66,7 @@ export function menu(app){
   const panel=new XRRenderer(ui,T)
   panel.object.visible=false
   app.scene.add(panel.object)
-  return {ui,panel,refresh,update(){
+  return {ui,panel,refresh,status,update(){
     ui.update('active',{enabled:app.names.length>0,values:[-1,...app.names.map((_,i)=>i)],value:-1},{silent:true})
     ui.update('current',{label:short(app.name+' · '+app.names.length+' mesh(es)')})
   }}

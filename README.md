@@ -30,17 +30,31 @@ Cyan markers are free. Direct targets are yellow and mirrored targets are blue-v
 
 ### Palm menu
 
-With both controllers tracked, turn your left palm up. Touch a sphere with the **tip** of the right cone. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** sphere returns to the root.
+With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the root.
 
-- **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the cone tip. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
+- **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Snap** switches grid snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This is the same setting as A and the Grid checkbox.
+- **Object** appears when a mesh is active. Duplicate, delete, apply or clear its transforms.
 - **Symmetry** appears when a mesh is active. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
 - **Constraint** is always available. Choose Free, X, Y, Z, XY, XZ or YZ. This affects all objects until changed, even across selection changes and imports. Double-ended arrows mark allowed grid directions. A two-axis mode also shows a translucent plane.
 - **Settings** opens the B-button panel. Press B to dismiss it.
 
-Creation and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right cone still works, including submenu navigation and creation at the live tip. Losing pointer or headset tracking hides the cone and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the B-button panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
+Creation, Object commands and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the B-button panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
+
+### Object operations
+
+Select an object, turn your left palm up, choose **Object**, then touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
+
+| Command | What happens |
+| --- | --- |
+| **Duplicate** | An independent copy starts exactly on top of the original. Release the trigger and grip to move the selected copy away. Its symmetry setting and existing partners carry over. |
+| **Delete** | Removes the selected mesh immediately, without confirmation. Nothing remains selected, so grips move the workspace. Undo brings the object back and selects it. |
+| **Apply Transforms** | Keeps the object and its children in place. Bakes the object's local position, rotation and scale into its vertices, resets its transform and turns symmetry off. Its origin now matches the parent's origin. |
+| **Clear Transforms** | Resets the local position and rotation to zero and scale to one. Geometry and symmetry stay intact. The object can move or change size, and children follow it. |
+
+Apply and Clear keep the selected mesh active. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, the Files panel reports the error.
 
 ### Precision editing
 
@@ -88,8 +102,8 @@ const modal = menu.update(headPose, hands, allowed)
 ```
 
 - `hands` is keyed by handedness. The anchor supplies `gripPose` from WebXR gripSpace. The pointer supplies `rayPose` from targetRaySpace and boolean `pressed`. Pass absolute poses in metres. Reuse matrices and the hands object. The optional fourth update argument is a monotonic timestamp in milliseconds.
-- `update` returns the current `menu.open` flag. Passing false for `allowed` closes the ring. The host must sample both hands before processing editor input and suppress held controls on exit. Only a new trigger press inside a sphere activates it.
-- Supply arrays of `{label, children}`, `{label, action}` or `{label, toggle}`. Back is generated automatically. The action callback gets the identifier and current world-space cone tip. Copy the vector if retaining it beyond this frame.
+- `update` returns the current `menu.open` flag. Passing false for `allowed` closes the ring. The host must sample both hands before processing editor input and suppress held controls on exit. Only a new trigger press inside a circle activates it.
+- Supply arrays of `{label, children}`, `{label, action}` or `{label, toggle}`. Back is generated automatically. The action callback gets the identifier and current world-space selector center. Copy the vector if retaining it beyond this frame.
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
 
@@ -101,16 +115,16 @@ Constructor overrides use the keys in `radialDefaults`.
 | --- | --- |
 | `offHand`, `mainHand`, `palm` | Left anchor, right pointer. Local +X points out of the left palm. For a mirrored right grip try [-1, 0, 0]. |
 | `openAngle`, `closeAngle` | Open within 35° of world up and close beyond 70°. The gap prevents flicker. |
-| `ringRadius`, `clearance`, `sphereRadius`, `backRadius` | 0.115, 0.09, 0.033 and 0.029 m. The bottom of the ring stays one sphere radius plus clearance above the grip. |
-| `labelSize` | 0.014 m billboard height. Short labels work best. |
-| `pointerLength`, `pointerRadius`, `pointerDirection` | 0.125 m, 0.012 m and local [0, 0, -1]. Only the tip participates in contact tests. |
+| `ringRadius`, `clearance`, `sphereRadius`, `backRadius` | 0.115, 0.09, 0.033 and 0.029 m. The bottom of the ring stays one button radius plus clearance above the grip. |
+| `labelSize` | 0.014 m label height. Short labels work best. |
+| `pointerRadius`, `pointerDirection` | 0.006 m radius and local [0, 0, -1]. Hover, activation and placement use the forward ray’s intersection with the ring plane. A parallel ray or a ray pointing away hides the selector. |
 | `normalColor`, `hoverColor`, `backColor`, `activeColor`, `pointerColor`, `flashMs` | Three.js colors for blue, gold, purple, green and ivory. Action feedback lasts 320 ms. |
 
-The ring pivots around its bottom point so its center faces the headset. A low wrist tips the top away from you. Head rotation alone does not tilt the menu. It keeps its last yaw directly under the headset and falls back to vertical within one radius of the pivot. Ring spacing grows as needed for a 1 cm gap between adjacent spheres and the center button. Contact uses squared distance in ring coordinates. The closest center wins, with definition order breaking ties. Each centered label uses a cached canvas texture on a plane aimed from its sphere toward the headset position. Labels draw over the pointer. Pooled spheres share geometry and state materials. The menu and pointer draw over scene content in the existing render pass. They live outside the model and workspace.
+The ring pivots around its bottom point so its center faces the headset. A low wrist tips the top away from you. Head rotation alone does not tilt the menu. It keeps its last yaw directly under the headset and falls back to vertical within one radius of the pivot. Ring spacing grows as needed for a 1 cm gap between adjacent circles and the center button. Contact uses squared distance in ring coordinates. The closest center wins, with definition order breaking ties. The invisible panel faces the headset as a unit. Circular buttons, centered labels and the selector all lie on its surface. The selector draws over the labels. Buttons share geometry and state materials. The menu and pointer draw over scene content in the existing render pass. They live outside the model and workspace.
 
 ## Generated primitives
 
-Defaults in `public/primitives.js` use model units. The local origin is at the bounding box center. Placement converts the cone tip through the inverse workspace transform, then optionally rounds all three coordinates to grid increments. Objects align with model axes, with Y up.
+Defaults in `public/primitives.js` use model units. The local origin is at the bounding box center. Placement converts the selector center through the inverse workspace transform, then optionally rounds all three coordinates to grid increments. Objects align with model axes, with Y up.
 
 | Shape | Dimensions and segments | Editable vertices | Triangles |
 | --- | --- | ---: | ---: |
@@ -123,6 +137,18 @@ Defaults in `public/primitives.js` use model units. The local origin is at the b
 Each generator supplies an explicit logical ID for each render slot to `MeshData`. Hard faces have separate normal groups. Smooth surfaces share logical points across UV seams, including both torus wraps and the sphere poles. Each shape owns its gray material. GLB stores standard render attributes and indices. Reimport uses the seam rules below, so internal editor IDs and history do not travel with the file. Blender retained the exported name `Cube.001` in testing. Three.js strips the period when loading that GLB back into Myron (`Cube001`).
 
 Creation is one history entry. Undo first reverses later transforms and vertex edits, then detaches the object and restores the previous selection if it remains available. Redo reattaches the same mesh and selects it. A new edit that clears redo releases detached geometries and materials. Loading a replacement scene releases both live and detached objects.
+
+## Object operations and history
+
+`public/objects.js` records operations against the affected object references. Replay uses those references regardless of current selection. Duplicate creates a sibling with a new Three.js UUID and an available numbered name such as `Cube.001`. A logical vertex is identified by its owning mesh and local ID. The copy has fresh vertex records in the same order, so triangle membership, neighbors, render slots, shading fans and symmetry partner IDs transfer directly. The pairing array is copied, including self references for centerline vertices. No positional matching runs. Only the selected mesh and its material primitives are copied. Child objects remain with the source.
+
+**Hierarchy.** Delete detaches the object and stores its scene and editor list indices. If it has descendants, a transform-only group at the same sibling index carries their original parent transform. Undo restores the actual node, children, ordering, symmetry and selection. Apply compensates each direct child's local matrix C with M × C, where M is the original local object matrix. If translation, rotation and scale cannot represent the product accurately, an intermediate group retains M and the child retains C. This preserves shear from nested nonuniform scales and rotations. These groups are part of the resulting scene hierarchy and can appear as empty nodes in Blender. Clear leaves child transforms untouched.
+
+**Geometry.** Apply maps logical points to M × p and writes their render slots. It normalizes inverse-transpose transformed normals and transforms tangent directions by the linear part of M. A negative determinant reverses triangle winding in both the index buffer and the logical faces and flips tangent handedness. Texture coordinates, adjacency and hard-edge groups stay intact. The parent and workspace transforms never enter M. Bounds and shading references refresh for later edits.
+
+**History and ownership.** Apply records the affected logical coordinates, render positions, normals, optional tangents, smoothing references and any reversed indices. Undo restores the original data and exact symmetry map. Redo uses the recorded baked values. Clear records the transform alone. Duplicate and Delete retain detached objects for replay. Each duplicate owns its geometry and materials and shares immutable textures. Invalidating redo releases abandoned copies and created objects. Scene replacement and teardown dispose live and history-only resources once, including shared textures. Only attached model content is exported.
+
+**Limits.** Myron expects editable nodes with automatic translation, rotation and scale updates and material primitives in a common local frame. Apply rejects singular or non-finite transforms, invalid normals, unsupported tangent layouts and non-finite baked buffers before changing geometry. Render buffers use 32-bit floats. As with vertex edits, very large coordinates can reduce precision. Undo history is in memory, so repeated baking of dense meshes can increase memory use until the model is replaced.
 
 ## Symmetry and constraint implementation
 
@@ -156,4 +182,4 @@ Three.js r170 and selected addons are bundled in public/three with relative impo
 
 ## Verification
 
-Automated tests cover primitive topology, placement, creation history, toggle synchronization, dismissal, seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks remain linear in active vertices. Only trigger presses without candidates scan mesh bounds, using reusable temporary vectors and a box. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.
+Automated tests cover object operations, reflected winding, child transforms, resource disposal, primitive topology, placement, creation history, toggle synchronization, dismissal, seams, disconnected contact, primitive boundaries, grip transitions, history, tracking loss, snapping and file isolation. A desktop Chrome round trip with embedded texture, nested transforms, multiple meshes and a transformed workspace was checked in Blender. On Quest, check both grips and independent trigger grabs, test a UV seam in wireframe, then inspect the exported GLB. Verify comfort with representative models. Selection and marker checks remain linear in active vertices. Only trigger presses without candidates scan mesh bounds, using reusable temporary vectors and a box. Bounds and tangent refreshes can dominate dense edits. Quest frame rate and practical mesh limits remain unmeasured.

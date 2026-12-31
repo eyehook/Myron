@@ -4,7 +4,7 @@ import * as T from './three/three.module.min.js'
 export const radialDefaults={
   offHand:'left',mainHand:'right',palm:[1,0,0],openAngle:35,closeAngle:70,
   ringRadius:.115,clearance:.09,sphereRadius:.033,backRadius:.029,labelSize:.014,
-  pointerLength:.125,pointerRadius:.012,pointerDirection:[0,0,-1],
+  pointerRadius:.006,pointerDirection:[0,0,-1],
   normalColor:0x225b91,hoverColor:0xffae35,backColor:0x824ebd,
   activeColor:0x24d878,flashMs:320,pointerColor:0xffead0
 }
@@ -13,7 +13,8 @@ const overlay={transparent:true,depthTest:false,depthWrite:false}
 function labelMaterial(text,toggle,radio){
   const canvas=document.createElement('canvas')
   canvas.width=512
-  canvas.height=toggle===undefined?128:256
+  const lines=toggle===undefined && text.length>12 && text.includes(' ')?text.split(/ (.*)/,2):[text]
+  canvas.height=toggle===undefined && lines.length===1?128:256
   const ctx=canvas.getContext('2d')
   ctx.font='bold 82px sans-serif'
   ctx.textAlign='center'
@@ -22,8 +23,11 @@ function labelMaterial(text,toggle,radio){
   ctx.lineWidth=14
   ctx.strokeStyle='#101621'
   ctx.fillStyle='white'
-  ctx.strokeText(text,256,64,486)
-  ctx.fillText(text,256,64,486)
+  lines.forEach((line,i)=>{
+    const y=lines.length===1?64:78+100*i
+    ctx.strokeText(line,256,y,486)
+    ctx.fillText(line,256,y,486)
+  })
   if(radio){
     ctx.beginPath()
     ctx.arc(256,187,52,0,Math.PI*2)
@@ -66,8 +70,7 @@ export class RadialMenu {
   direction=new T.Vector3()
   inverse=new T.Quaternion()
   labelPlane=new T.PlaneGeometry(1,1)
-  facing=new T.Matrix4()
-  sphere=new T.SphereGeometry(1,18,12)
+  circle=new T.CircleGeometry(1,48)
   constructor(scene,items,onAction,options={}){
     const c=this.config={...radialDefaults,...options}
     this.onAction=onAction
@@ -85,21 +88,11 @@ export class RadialMenu {
       normal:material(c.normalColor),back:material(c.backColor),
       hover:material(c.hoverColor),active:material(c.activeColor)
     }
-    // A static brightness gradient makes the surface legible without scene lights.
-    const normals=this.sphere.attributes.normal
-    const tint=new T.BufferAttribute(new Float32Array(normals.count*3),3)
-    for(let i=0;i<normals.count;i++){
-      const value=.48+.52*Math.max(0,.8*normals.getZ(i)+.6*normals.getY(i))
-      tint.setXYZ(i,value,value,value)
-    }
-    this.sphere.setAttribute('color',tint)
-    for(const m of Object.values(this.colors)) m.vertexColors=true
-    const cone=new T.ConeGeometry(c.pointerRadius,c.pointerLength,12)
-    cone.translate(0,c.pointerLength/2,0)
-    this.pointer=new T.Mesh(cone,material(c.pointerColor))
-    this.pointerRotation=new T.Quaternion().setFromUnitVectors(new T.Vector3(0,1,0),this.forward)
-    this.pointer.renderOrder=12
-    scene.add(this.ring,this.pointer)
+    this.pointer=new T.Mesh(this.circle,material(c.pointerColor))
+    this.pointer.scale.setScalar(c.pointerRadius)
+    this.pointer.renderOrder=14
+    this.ring.add(this.pointer)
+    scene.add(this.ring)
     this.setItems(items)
   }
   get open(){return this.ring.visible}
@@ -129,9 +122,8 @@ export class RadialMenu {
     this.setItems([])
     this.ring.removeFromParent()
     this.pointer.removeFromParent()
-    this.pointer.geometry.dispose()
     this.pointer.material.dispose()
-    this.sphere.dispose()
+    this.circle.dispose()
     this.labelPlane.dispose()
     for(const material of Object.values(this.colors)) material.dispose()
   }
@@ -145,7 +137,7 @@ export class RadialMenu {
     const items=this.available?level.filter(this.available):level
     const n=items.length
     const back=this.stack.length>1
-    // A chord must fit two spheres plus a small gap.
+    // A chord must fit two circles plus a small gap.
     const radius=Math.max(c.ringRadius,n>1?(c.sphereRadius+.005)/Math.sin(Math.PI/n):0,
       back?c.sphereRadius+c.backRadius+.01:0)
     this.radius=radius
@@ -163,7 +155,7 @@ export class RadialMenu {
       const indicator=radio || item?.toggle!==undefined
       const material=this.material(text,indicator?false:undefined,radio)
       if(!slot){
-        const ball=new T.Mesh(this.sphere,this.colors.normal)
+        const ball=new T.Mesh(this.circle,this.colors.normal)
         const label=new T.Mesh(this.labelPlane,material)
         ball.renderOrder=10
         label.renderOrder=13
@@ -185,7 +177,7 @@ export class RadialMenu {
       }else ball.position.setScalar(0)
       label.material=material
       label.position.copy(ball.position)
-      label.scale.set(c.labelSize*4,c.labelSize*(indicator?2:1),1)
+      label.scale.set(c.labelSize*4,c.labelSize*material.map.image.height/128,1)
     }
   }
   placeRing(head,anchor){
@@ -208,14 +200,20 @@ export class RadialMenu {
   place(head,anchor,ray){
     // Occlusion freezes only the ring. Continue using the live pointer pose.
     if(anchor) this.placeRing(head,anchor)
-    const {ring,pointer,config:c}=this
-    pointer.position.setFromMatrixPosition(ray)
-    pointer.quaternion.setFromRotationMatrix(ray).multiply(this.pointerRotation)
-    this.tip.copy(this.forward).multiplyScalar(c.pointerLength).applyMatrix4(ray)
-    // Invert the ring's rotation and translation without updating the scene graph.
-    this.localTip.copy(this.tip).sub(ring.position).applyQuaternion(this.inverse.copy(ring.quaternion).invert())
+    const {ring,pointer,localTip,direction}=this
+    // In ring space the menu plane is z=0. Only accept forward intersections.
+    this.inverse.copy(ring.quaternion).invert()
+    localTip.setFromMatrixPosition(ray).sub(ring.position).applyQuaternion(this.inverse)
+    direction.copy(this.forward).transformDirection(ray).applyQuaternion(this.inverse)
+    pointer.visible=Math.abs(direction.z)>1e-6 && localTip.z*direction.z<=0
+    if(!pointer.visible) return
+    localTip.addScaledVector(direction,-localTip.z/direction.z)
+    localTip.z=0
+    this.tip.copy(this.localTip).applyQuaternion(ring.quaternion).add(ring.position)
+    pointer.position.copy(localTip)
   }
   hit(){
+    if(!this.pointer.visible) return null
     let best=null,distance=Infinity
     for(let i=0;i<this.count;i++){
       const slot=this.slots[i],d=this.localTip.distanceToSquared(slot.ball.position)
@@ -260,7 +258,6 @@ export class RadialMenu {
       this.ring.visible=true
       this.held=main.pressed
     }
-    this.pointer.visible=true
     this.place(head,anchor,ray)
     const slot=this.hover=this.hit()
     const press=main.pressed&&!this.held
@@ -284,8 +281,6 @@ export class RadialMenu {
       }
     }
     if(!this.open) return false
-    // Aim each plane at the headset position in ring space, keeping ring-up.
-    const eye=this.direction.setFromMatrixPosition(head).sub(this.ring.position).applyQuaternion(this.inverse)
     const colors=this.colors
     for(let i=0;i<this.count;i++){
       const item=this.slots[i]
@@ -295,7 +290,6 @@ export class RadialMenu {
         const material=selected?item.on:item.off
         if(item.label.material!==material) item.label.material=material
       }
-      item.label.quaternion.setFromRotationMatrix(this.facing.lookAt(eye,item.label.position,this.ring.up))
       item.ball.material=now<item.until?colors.active:item===this.hover?colors.hover:item.item?colors.normal:colors.back
     }
     return true

@@ -6,7 +6,7 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts,node=parts[0],logicalIds=null){
+  constructor(parts,node=parts[0],logicalIds=null,source=null){
     this.node=node
     this.symmetry='Off'
     this.pairs=null
@@ -16,6 +16,10 @@ export class MeshData {
     this.vertices=[]
     this.triangles=[]
     this.edges=new Map()
+    if(source){
+      this.copyTopology(source)
+      return
+    }
     const slots=[], faces=[], directed=new Map(), seams=new Map()
     for(const mesh of parts){
       if(!logicalIds) mesh.geometry=mesh.geometry.clone()
@@ -98,7 +102,41 @@ export class MeshData {
     }
     this.sync(this.vertices,true)
   }
-  sync(changed,initial=false){
+  // IDs are local array indices. Copy the graph by correspondence, including
+  // coincident but separate vertices and smoothing fans with equal normals.
+  copyTopology(source){
+    const buffers=new Map(source.parts.map((p,i)=>[p.geometry,this.parts[i].geometry]))
+    this.vertices=source.vertices.map(v=>({
+      id:v.id,p:v.p.clone(),neighbors:new Set(),faces:new Set(),slots:[],fans:[]
+    }))
+    const vertex=v=>this.vertices[v.id]
+    const faces=new Map()
+    for(const t of source.triangles){
+      const copy={normal:t.normal.clone(),vs:t.vs.map(vertex)}
+      faces.set(t,copy)
+      this.triangles.push(copy)
+    }
+    const face=t=>faces.get(t)
+    for(const [key,adjacent] of source.edges) this.edges.set(key,adjacent.map(face))
+    for(const v of source.vertices){
+      const copy=vertex(v)
+      for(const n of v.neighbors) copy.neighbors.add(vertex(n))
+      for(const t of v.faces) copy.faces.add(face(t))
+      const fans=new Map()
+      for(const f of v.fans){
+        const fan={n:f.n.clone(),base:f.base.clone(),faces:new Set(Array.from(f.faces,face)),slots:[]}
+        copy.fans.push(fan)
+        fans.set(f,fan)
+      }
+      for(const s of v.slots){
+        const fan=fans.get(s.fan)
+        const slot={g:buffers.get(s.g),i:s.i,vertex:copy,fan}
+        copy.slots.push(slot)
+        fan.slots.push(slot)
+      }
+    }
+  }
+  sync(changed,initial=false,updateTangents=true){
     this.revision++
     const faces=new Set(), affected=new Set(), dirty=new Set()
     for(const v of changed){
@@ -132,7 +170,7 @@ export class MeshData {
       if(!initial) g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true
       g.computeBoundingBox()
       g.computeBoundingSphere()
-      if(g.attributes.tangent && g.attributes.uv){
+      if(updateTangents && g.attributes.tangent && g.attributes.uv){
         g.computeTangents()
         g.attributes.tangent.needsUpdate=true
       }
