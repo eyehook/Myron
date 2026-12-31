@@ -85,6 +85,7 @@ export function controls(app,xr){
     app.history.endGrip()
     hands.forEach(clear)
     panel.object.visible=open=!open
+    ui.update?.('close',{visible:open})
     workspace.visible=!open
     if(open){
       const head=xr.getCamera()
@@ -93,11 +94,13 @@ export function controls(app,xr){
       panel.object.translateZ(-.72)
     }
   }
+  app.menu.close=()=>{if(open) toggle()}
   xr.addEventListener('sessionend',()=>{
     radial.close()
     app.viewer=null
     app.history.endGrip()
     hands.forEach(clear)
+    ui.update?.('close',{visible:false})
     panel.object.visible=open=false
     workspace.visible=true
   })
@@ -152,7 +155,7 @@ export function controls(app,xr){
       if(!h.rayPose) continue
       const {buttons,axes}=h.source.gamepad
       const trigger=!!buttons[0]?.pressed,grip=!!buttons[1]?.pressed
-      const low=!!buttons[4]?.pressed,high=!!buttons[5]?.pressed
+      const low=!!buttons[4]?.pressed,high=h===left && !!buttons[5]?.pressed
       h.pose.copy(h.rayPose)
       h.direction.set(0,0,-1).transformDirection(h.pose)
       h.position.setFromMatrixPosition(h.pose)
@@ -170,9 +173,9 @@ export function controls(app,xr){
         h.grip=false
         if(!h.ready) continue
       }
-      if(h===right && high&&!h.high){toggle();return hands}
       if(open){
         const hit=panel.updatePointer(h.side,h.point,h.direction,trigger).intersection
+        if(!open) return hands
         h.beam.scale.y=hit?.distance||.9
         h.beam.position.z=-h.beam.scale.y/2
         h.radius=settings[h.side]
@@ -180,7 +183,7 @@ export function controls(app,xr){
         if(h===left){
           if(low&&!h.low) app.history.apply()
           if(high&&!h.high) app.history.apply(true)
-        }else if(low&&!h.low) ui.setValue('snap',!settings.snap)
+        }
         const axis=axes[3]??axes[1]??0
         if(Math.abs(axis)<=.2) h.waitAxis=false
         if(!h.waitAxis && Math.abs(axis)>.2){
@@ -218,9 +221,9 @@ export function controls(app,xr){
       history.endGrip()
       manipulate()
     }else{
-      if(!history.grip) history.beginGrip(app.mesh,settings.constraint)
+      if(!history.grip) history.beginGrip(app.mesh,settings.constraint,settings.snap?settings.step:0,settings.angular)
       if(history.grip.workspace) manipulate(a,b||undefined)
-      else history.grip.move(a,b,workspace,settings.snap?settings.step:0)
+      else history.grip.move(a,b,workspace,right.ready && right.low)
     }
     return hands
   }

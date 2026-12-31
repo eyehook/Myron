@@ -124,7 +124,7 @@ test('binary files, no traversal or symlink reads, exclusive writes',async t=>{
   assert.deepEqual(names.sort(),['a_edited.glb','a_edited_1.glb'])
   for(const file of ['imports/a.glb',...names.map(n=>'exports/'+n)]) assert.deepEqual(await readFile(dir+'/'+file),body)
 })
-test('simulated XR input freezes capture, blocks held buttons after tracking loss and isolates menu',async t=>{
+test('simulated XR input freezes capture, blocks held buttons after tracking loss and ignores B',async t=>{
   t.after(()=>{workspace.visible=true})
   const {controls}=await import('./public/input.js')
   const {settings}=await import('./public/view.js')
@@ -132,6 +132,7 @@ test('simulated XR input freezes capture, blocks held buttons after tracking los
   const v=mesh.vertices[0], start=v.p.clone()
   const scene=new T.Scene()
   const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
+  panel.object.visible=false
   const app={scene,history:new History(),mesh,menu:{panel,ui:{setValue(id,value){settings[id]=value}}}}
   const xr={addEventListener(){},getCamera:()=>new T.Camera(),getReferenceSpace(){}}
   const tick=controls(app,xr)
@@ -160,11 +161,8 @@ test('simulated XR input freezes capture, blocks held buttons after tracking los
   step()
   buttons[5].pressed=true
   step()
-  assert.equal(panel.object.visible,true)
-  buttons[5].pressed=false
-  step()
-  buttons[0].pressed=buttons[1].pressed=true
-  assert.equal(step().grip,false)
+  assert.equal(panel.object.visible,false)
+  assert.equal(workspace.visible,true)
   assert.equal(app.history.active,0)
 })
 test('material primitives share boundary vertices in one local frame',()=>{
@@ -297,11 +295,11 @@ test('nested object grip uses grid axes, retains pivot and shares history with v
   const center=()=>w.worldToLocal(node.localToWorld(new T.Vector3(2,0,0)))
   const initial=center(),rotation=node.quaternion.clone(),vertices=mesh.vertices.map(v=>v.p.clone())
   const a=grip(),b=grip(1),step=.25
-  history.beginGrip(mesh)
-  const move=()=>history.grip.move(a,b,w,step)
-  history.grip.move(a,null,w,step)
+  history.beginGrip(mesh,'Free',step)
+  const move=()=>history.grip.move(a,b,w)
+  history.grip.move(a,null,w)
   a.position.set(.21,.01,-.48).multiplyScalar(3).applyQuaternion(w.quaternion)
-  history.grip.move(a,null,w,step)
+  history.grip.move(a,null,w)
   const pivot=initial.clone().add(new T.Vector3(.25,0,-.5))
   close(center(),pivot)
   a.position.setScalar(0)
@@ -314,9 +312,9 @@ test('nested object grip uses grid axes, retains pivot and shares history with v
   move()
   close(node.scale,new T.Vector3(.625,.625,.3125))
   close(center(),pivot)
-  history.grip.move(b,null,w,step)
+  history.grip.move(b,null,w)
   move()
-  history.grip.move(a,null,w,step)
+  history.grip.move(a,null,w)
   close(center(),pivot)
   assert.ok(node.quaternion.equals(rotation))
   assert.deepEqual(mesh.vertices.map(v=>v.p),vertices)
@@ -346,28 +344,33 @@ test('dual grip waits for separation, avoids zero scales and ignores no-op gestu
   const w=new T.Group(),history=new History(),a=grip(),b=grip()
   w.add(scene)
   w.updateMatrixWorld(true)
-  const move=step=>history.grip.move(a,b,w,step)
-  history.beginGrip(mesh)
-  move(.3)
+  const move=()=>history.grip.move(a,b,w)
+  history.beginGrip(mesh,'Free',.3)
+  move()
   b.position.x=1
-  move(.3)
-  move(.3)
+  move()
+  move()
   history.endGrip()
   assert.equal(history.past.length,0)
-  history.beginGrip(mesh)
-  move(.3)
+  history.beginGrip(mesh,'Free',.3)
+  move()
   b.position.x=0
-  move(.3)
+  move()
   assert.equal(mesh.node.scale.x,.3)
-  move(0)
+  history.endGrip()
+  history.beginGrip(mesh)
+  b.position.x=.3
+  move()
+  b.position.x=0
+  move()
   assert.ok(mesh.node.scale.x>0)
   b.position.x=1.23
-  move(0)
-  assert.equal(mesh.node.scale.x,1.23)
+  move()
+  assert.ok(Math.abs(mesh.node.scale.x-1.23)<1e-10)
   history.endGrip()
 })
 
-test('XR grips ignore wrist rotation, lock selection and switch to workspace on a miss',async t=>{
+test('XR grips follow wrist rotation, lock selection and switch to workspace on a miss',async t=>{
   const {controls}=await import('./public/input.js')
   const model=await load('Cube'),mesh=model.meshes[0],scene=new T.Scene()
   const previous=workspace.clone(false)
@@ -401,6 +404,7 @@ test('XR grips ignore wrist rotation, lock selection and switch to workspace on 
   step(3,true,true)
   assert.equal(app.mesh,mesh)
   assert.equal(mesh.node.position.length(),0)
+  assert.ok(Math.abs(mesh.node.rotation.y-1)<1e-8)
   step(4,false,true)
   step(4)
   assert.equal(mesh.node.position.x,1)

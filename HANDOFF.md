@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 7 shipped on main as **v0.7.9** in `7462a1f`. All 57 automated tests passed before the push. The final flat menu still needs a headset feel check. No next milestone has been specified.
+Milestone 8 is **v0.7.15**. All 71 automated tests passed, including 40,076 comparisons against exhaustive snapping. Blender 5.3.1 imported a translated, rotated cube with intact local geometry and UVs. No Quest was connected. Verify the Settings close button, grip transitions, wrist feel and sustained frame rate on hardware.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -15,12 +15,14 @@ Milestone 7 shipped on main as **v0.7.9** in `7462a1f`. All 57 automated tests p
 | 5 | Primitive creation, Snap and Settings in the palm menu |
 | 6 | Symmetry editing and movement constraints |
 | 7 | Duplicate, Delete, Apply Transforms and Clear Transforms, plus the flat menu |
+| 8 | Object rotation, relative angular snap and live A modifier |
 
 ## Interaction decisions to preserve
 
 - Start with no selection and foveation off. Center the workspace 1 m along the initial view and 50 cm down. Keep the grid level.
 - Triggers edit vertices or select a mesh. Grips manipulate the selected object. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
-- B opens the separate settings and file menu. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
+- B is unassigned. Open Settings from the ring and use Close Settings to return. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
+- One grip translates and rotates around the captured box center. A restores the first grip orientation and suppresses wrist rotation for either hand. Both grips scale, including while A is held. Keep one history entry until both grips release. Angular Snap defaults to 15°. Free snap chooses the nearest compound XYZ model-grid quaternion from the current wrist pose and phase baseline. Skip XY rows using the continuous Z dot bound. Keep snap.test.js as the exhaustive reference. Never accumulate previous snaps. A Y turn followed by an X turn must retain both, within one grip or across grips. Constrained snap rounds relative twist. Unsafe parent-local turns are rejected.
 - The wrist anchors the bottom of an invisible panel. The panel faces the headset as a unit. Buttons, centered labels and the selector are flat and coplanar. Draw the selector over the text. Intersect the right controller's forward ray with the plane so wrist rotation works at a distance. Use that same point for hover, activation and primitive placement.
 - The pointing hand can occlude the menu hand. Freeze the open panel at its last pose and keep the live pointer usable. On pointer loss clear hover and prevent accidental activation when tracking resumes.
 

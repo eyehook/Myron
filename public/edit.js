@@ -1,4 +1,4 @@
-import {Vector3,Matrix4,Matrix3,Box3} from './three/three.module.min.js'
+import {Quaternion,Vector3,Matrix4,Matrix3,Box3} from './three/three.module.min.js'
 import {restrict,projection,project} from './precision.js'
 
 const anchor=new Vector3(), tmp=new Vector3(), inverse=new Matrix4(), delta=new Matrix4()
@@ -75,17 +75,116 @@ export function restore(node,state){
   node.updateWorldMatrix(true,true)
 }
 
+const axes={X:new Vector3(1,0,0),Y:new Vector3(0,1,0),Z:new Vector3(0,0,1)}
+const normal={XY:'Z',XZ:'Y',YZ:'X'}
+const turn=new Quaternion(),axis=new Vector3(),check=new Matrix4()
+
+// Cache XY prefixes and Z factors separately, in the original XYZ order.
+const grids=new Map()
+export function rotationGrid(increment){
+  if(grids.has(increment)) return grids.get(increment)
+  const n=Math.round(2*Math.PI/increment)
+  const xy=new Float64Array(4*n*(n/2+1)),z=new Float64Array(2*n)
+  const x=new Quaternion(),row=new Quaternion()
+  let offset=0
+  for(let i=0;i<n;i++){
+    x.setFromAxisAngle(axes.X,i*increment)
+    z[2*i]=x.w
+    z[2*i+1]=x.x
+    for(let j=-n/4;j<=n/4;j++){
+      row.setFromAxisAngle(axes.Y,j*increment).premultiply(x).toArray(xy,offset)
+      offset+=4
+    }
+  }
+  const grid={xy,z}
+  grids.set(increment,grid)
+  return grid
+}
+
+const zTurn=new Quaternion(),contender=new Quaternion()
+function gridPose(out,rows,i,angles,k){
+  zTurn.set(0,0,angles[k+1],angles[k])
+  return out.fromArray(rows,i).multiply(zTurn).normalize()
+}
+export function snapTurn(target,grid,start,startInverse){
+  target.multiply(start)
+  const {x,y,z,w}=target,rows=grid.xy,angles=grid.z
+  let score=Math.abs(target.dot(start)),best=-1,angle=0
+  for(let i=0;i<rows.length;i+=4){
+    const a=rows[i],b=rows[i+1],c=rows[i+2],d=rows[i+3]
+    // dot(target, XY * Z) = u cos(Z/2) + v sin(Z/2).
+    // Its squared magnitude cannot exceed u² + v², even for continuous Z.
+    const u=x*a+y*b+z*c+w*d
+    const v=x*b-y*a+z*d-w*c
+    if(u*u+v*v<=score*score) continue
+    for(let k=0;k<angles.length;k+=2){
+      const match=Math.abs(u*angles[k]+v*angles[k+1])
+      // The factored dot can differ by a few ulps. Use the original
+      // normalized quaternion and operation order for close decisions.
+      if(match<score+1e-12-1e-14) continue
+      let next=match
+      if(match<=score+1e-12+1e-14){
+        if(best>=0) score=Math.abs(target.dot(gridPose(contender,rows,best,angles,angle)))
+        next=Math.abs(target.dot(gridPose(contender,rows,i,angles,k)))
+      }
+      if(next>score+1e-12){
+        score=next
+        best=i
+        angle=k
+      }
+    }
+  }
+  if(best<0) return target.identity()
+  return gridPose(target,rows,best,angles,angle).multiply(startInverse)
+}
+
+// Canonicalize q and -q before rounding. Projecting the vector part onto
+// the allowed axis and renormalizing gives the twist without the swing.
+function relativeTurn(q,allowed,increment){
+  axis.set(q.x,q.y,q.z)
+  if(q.w<0) axis.negate()
+  if(allowed) axis.projectOnVector(allowed)
+  const length=axis.length()
+  if(length<1e-12) return q.identity()
+  let angle=2*Math.atan2(length,Math.abs(q.w))
+  if(increment) angle=Math.round(angle/increment)*increment
+  return q.setFromAxisAngle(axis.divideScalar(length),angle)
+}
+
+// Conjugation works for reflected parents too. Reject a non-rigid result
+// instead of decomposing shear or changing the object's signed scale.
+function parentTurn(q,toParent,fromParent){
+  if(q.x===0 && q.y===0 && q.z===0) return true
+  delta.makeRotationFromQuaternion(q).premultiply(toParent).multiply(fromParent)
+  q.setFromRotationMatrix(delta).normalize()
+  check.makeRotationFromQuaternion(q)
+  for(let i=0;i<12;i++) if(!(Math.abs(check.elements[i]-delta.elements[i])<1e-8)) return false
+  return true
+}
+
 // One history entry spans any number of one- and two-hand phases.
 class ObjectGrip {
-  constructor(mesh,mode){
+  constructor(mesh,mode,step,degrees){
     this.mode=mode
+    this.step=step
+    this.increment=step?degrees*Math.PI/180:0
+    this.allowed=axes[normal[mode]||mode]
+    this.grid=this.increment && !this.allowed?rotationGrid(this.increment):null
+    this.modelStart=new Quaternion()
+    this.modelInverse=new Quaternion()
     this.mesh=mesh
     this.node=mesh.node
     this.before=transform(this.node)
     this.toModel=new Matrix4()
     this.toParent=new Matrix4()
+    this.fromParent=new Matrix4()
     this.origin=new Vector3()
     this.offset=new Vector3()
+    this.localOffset=new Vector3()
+    this.accepted=new Quaternion()
+    this.view=new Quaternion()
+    this.viewInverse=new Quaternion()
+    this.initialInverse=new Quaternion()
   }
   phase(a,b,workspace){
     const {node,mesh}=this
@@ -94,30 +193,74 @@ class ObjectGrip {
     this.start=transform(node)
     this.toModel.copy(workspace.matrixWorld).invert()
     this.toParent.copy(node.parent.matrixWorld).invert().multiply(workspace.matrixWorld)
-    this.origin.copy(a.position)
-    if(!b) return
-    this.distance=a.position.distanceTo(b.position)
-    this.resized=false
-    // Transform the cached local box into grid axes, excluding workspace zoom.
+    // The transformed local box and its grid-aligned enclosure share a center.
     delta.multiplyMatrices(this.toModel,mesh.frame.matrixWorld)
     localBounds(mesh).applyMatrix4(delta).getSize(tmp)
     this.dimension=Math.max(tmp.x,tmp.y,tmp.z)
     bounds.getCenter(this.offset).applyMatrix4(this.toParent).sub(node.position)
+    this.localOffset.copy(this.offset).applyQuaternion(turn.copy(node.quaternion).invert())
+    this.toParent.setPosition(0,0,0)
+    this.fromParent.copy(this.toParent).invert()
+    this.accepted.identity()
+    if(!b){
+      if(this.grid){
+        // Model axes exclude the view and signed object scale. Represent
+        // any parent reflection as a separate local X sign.
+        delta.makeRotationFromQuaternion(node.quaternion).premultiply(this.fromParent)
+        if(delta.determinant()<0) delta.scale(axis.set(-1,1,1))
+        this.modelStart.setFromRotationMatrix(check.extractRotation(delta)).normalize()
+        this.modelInverse.copy(this.modelStart).invert()
+      }
+      this.origin.copy(a.position)
+      this.view.setFromRotationMatrix(delta.extractRotation(workspace.matrixWorld)).normalize()
+      this.viewInverse.copy(this.view).invert()
+      if(a.pose) this.initialInverse.setFromRotationMatrix(a.pose).normalize().invert()
+    }else{
+      this.distance=a.position.distanceTo(b.position)
+      this.resized=false
+    }
   }
-  move(a,b,workspace,step){
-    if(a!==this.a || b!==this.b){
+  move(a,b,workspace,modifier=false){
+    const {node,step}=this
+    const changed=!!modifier!==!!this.modifier
+    this.modifier=!!modifier
+    if(changed && modifier && !node.quaternion.equals(this.before.rotation)){
+      // Reorient the phase offset at its original scale. During scaling keep
+      // the same distance and snap dimension, changing only the origin offset.
+      tmp.copy(this.localOffset).applyQuaternion(this.before.rotation)
+      if(this.b){
+        this.start.position.add(anchor.subVectors(this.offset,tmp))
+        this.start.rotation.copy(this.before.rotation)
+        this.offset.copy(tmp)
+        const factor=node.scale.x/this.start.scale.x
+        node.position.copy(this.start.position).addScaledVector(this.offset,1-factor)
+      }else{
+        node.position.add(anchor.copy(this.offset).applyQuaternion(this.accepted).sub(tmp))
+      }
+      node.quaternion.copy(this.before.rotation)
+      node.updateWorldMatrix(false,true)
+    }
+    if(a!==this.a || b!==this.b || (changed && !b)){
       this.phase(a,b,workspace)
       return
     }
-    const {node,start}=this
+    const {start}=this
     if(!b){
-      // Linear parts only: displacement vectors have no translation component.
       tmp.subVectors(a.position,this.origin).applyMatrix3(linear.setFromMatrix4(this.toModel))
       restrict(tmp,this.mode)
       if(this.mode!=='Free' && tmp.lengthSq()<1e-24) tmp.setScalar(0)
       if(step) snap(tmp,step)
       tmp.applyMatrix3(linear.setFromMatrix4(this.toParent))
       node.position.addVectors(start.position,tmp)
+      if(!modifier && a.pose){
+        turn.setFromRotationMatrix(a.pose).normalize().multiply(this.initialInverse)
+        turn.premultiply(this.viewInverse).multiply(this.view)
+        if(this.grid) snapTurn(turn,this.grid,this.modelStart,this.modelInverse)
+        else if(this.allowed) relativeTurn(turn,this.allowed,this.increment)
+        if(parentTurn(turn,this.toParent,this.fromParent)) this.accepted.copy(turn)
+        node.quaternion.multiplyQuaternions(this.accepted,start.rotation)
+        node.position.add(tmp.copy(this.offset).sub(anchor.copy(this.offset).applyQuaternion(this.accepted)))
+      }
     }else{
       const size=this.dimension
       if(!(size>1e-12)) return
@@ -192,15 +335,20 @@ export class History {
     this.discardFuture()
     this.past.push(op)
   }
-  beginGrip(mesh,mode='Free'){
-    if(!this.locked) this.grip=mesh?new ObjectGrip(mesh,mode):{workspace:true}
+  beginGrip(mesh,mode='Free',step=0,degrees=0){
+    if(!this.locked) this.grip=mesh?new ObjectGrip(mesh,mode,step,degrees):{workspace:true}
   }
   endGrip(){
     const grip=this.grip
     this.grip=null
     if(!grip?.node) return
     const {node,before}=grip
-    if(node.position.equals(before.position) && node.scale.equals(before.scale)) return
+    turn.copy(before.rotation).invert().multiply(node.quaternion)
+    if(node.position.distanceToSquared(before.position)<1e-24 && node.scale.distanceToSquared(before.scale)<1e-24 &&
+       Math.hypot(turn.x,turn.y,turn.z)<1e-12){
+      restore(node,before)
+      return
+    }
     this.record({node,before,after:transform(node)})
   }
   begin(mesh,hand,mode='Free'){

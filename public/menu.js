@@ -58,9 +58,10 @@ export function menu(app){
     section('Grid',setting('grid','Show grid'),setting('step','Spacing',{values:steps}),
       setting('extent','Half extent',{values:[.25,.5,1,2,5,10,20]}),
       setting('opacity','Opacity',{min:0,max:1,step:.05}),setting('major','Major interval',{min:2,max:20,step:1}),
-      ...['XY','XZ','YZ'].map(id=>setting(id,id+' plane')),setting('snap','Grid snapping')),
+      ...['XY','XZ','YZ'].map(id=>setting(id,id+' plane')),setting('snap','Snap'),
+      setting('angular','Angular Snap',{values:[0,15,30,45],format:v=>v+'°'})),
     section('Workspace',button('reset','Reset workspace',()=>{if(!app.history.locked) app.reset()})),
-    label('current','Cube')
+    label('current','Cube'),{...button('close','Close Settings',()=>app.menu.close()),visible:false}
   ]})
   new HTMLRenderer(ui,document.querySelector('#menu'))
   const panel=new XRRenderer(ui,T)

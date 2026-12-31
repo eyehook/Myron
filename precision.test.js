@@ -160,10 +160,10 @@ test('model constraints on single, group and object translation preserve off-gri
     }
     if(kind==='object'){
       const c={position:vec()}
-      h.beginGrip(mesh,mode)
-      h.grip.move(c,null,w,step)
+      h.beginGrip(mesh,mode,step)
+      h.grip.move(c,null,w)
       c.position.copy(move)
-      h.grip.move(c,null,w,step)
+      h.grip.move(c,null,w)
       h.endGrip()
     }else{
       const c=kind==='single'?hand(a):hand(a,b)

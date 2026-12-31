@@ -226,14 +226,9 @@ test('XR modal routing preserves selection, blocks shortcuts and waits for relea
   assert.ok(workspace.matrix.equals(start))
   buttons[5].pressed=true
   step()
+  assert.ok(!panel.object.visible)
+  buttons[5].pressed=false
   up()
-  buttons[5].pressed=false
-  step()
-  assert.ok(panel.object.visible)
-  assert.ok(step()[1].beam.visible)
-  buttons[5].pressed=true
-  step()
-  buttons[5].pressed=false
   assert.ok(!step()[1].group.visible)
   right.targetRaySpace=null
   assert.ok(!step()[0].group.visible)
@@ -332,7 +327,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   step()
   buttons[4].pressed=true
   step()
-  assert.equal(settings.snap,false)
+  assert.equal(settings.snap,true)
   buttons[4].pressed=false
   left.gripSpace.identity()
   step()
@@ -349,7 +344,14 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   buttons[5].pressed=true
   step()
   buttons[5].pressed=false
+  assert.ok(panel.object.visible)
+  panel.updatePointer=(side,point,direction,pressed)=>{
+    if(pressed) app.menu.close()
+    return {}
+  }
+  step(true)
   assert.ok(!panel.object.visible)
+  assert.equal(step(true).ready,false)
   assert.ok(step().group.visible)
   assert.equal(history.past.length,1)
   history.apply()
