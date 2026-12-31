@@ -1,3 +1,4 @@
+import {localBounds,modelBounds} from './bounds.js'
 import {Quaternion,Vector3,Matrix4,Matrix3,Box3} from './three/three.module.min.js'
 import {restrict,projection,project} from './precision.js'
 
@@ -38,17 +39,11 @@ export function query(mesh,center,radius,result,tolerance=1e-7,mirrored){
   }
 }
 
-function localBounds(mesh){
-  bounds.makeEmpty()
-  for(const part of mesh.parts) bounds.union(part.geometry.boundingBox)
-  return bounds
-}
-
 export function meshAt(meshes,point){
   let best=-1,distance=Infinity
   for(let i=0;i<meshes.length;i++){
     const {frame}=meshes[i]
-    localBounds(meshes[i])
+    localBounds(meshes[i],bounds)
     tmp.copy(point).applyMatrix4(inverse.copy(frame.matrixWorld).invert())
     if(!bounds.containsPoint(tmp)) continue
     const d=bounds.getCenter(tmp).applyMatrix4(frame.matrixWorld).distanceToSquared(point)
@@ -202,7 +197,7 @@ class ObjectGrip {
     this.box.makeEmpty()
     for(const mesh of this.meshes){
       delta.multiplyMatrices(this.toModel,mesh.frame.matrixWorld)
-      this.box.union(localBounds(mesh).applyMatrix4(delta))
+      this.box.union(modelBounds(mesh,delta,bounds))
     }
     this.box.getSize(tmp)
     this.dimension=Math.max(tmp.x,tmp.y,tmp.z)
@@ -389,7 +384,7 @@ export class History {
     }})
   }
   begin(mesh,hand,mode='Free'){
-    if(this.grip || this.box || this.alignment) return
+    if(mesh.isGroup || this.grip || this.box || this.alignment) return
     const rows=[],primaries=[]
     const center=new Vector3().setFromMatrixPosition(hand.pose)
     function capture(v,mirrored){

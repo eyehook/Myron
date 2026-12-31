@@ -16,14 +16,25 @@ export const radialItems=[
   {label:'Object',requiresMesh:true,children:[
     {label:'Duplicate',action:'duplicate'},
     {label:'Delete',action:'delete'},
-    {label:'Apply Transforms',action:'apply'},
+    {label:'Apply Transforms',action:'apply',meshesOnly:true},
     {label:'Clear Transforms',action:'clear'},
+    {label:'Group',action:'group',multiple:true},
+    {label:'Ungroup',action:'ungroup',groupOnly:true},
     {label:'Align',multiple:true,children:['X','Y','Z'].map(axis=>({label:axis,action:'align'+axis,alignAxis:axis}))}
   ]},
   {label:'Symmetry',single:true,requiresMesh:true,children:options('symmetry',symmetryModes)},
   {label:'Constraint',children:options('constraint',constraints)},
   {label:'Settings',action:'settings'}
 ]
+
+export function available(app,item){
+  const multiple=app.selection?.length>1
+  if(item.multiple) return multiple
+  if(item.groupOnly) return !multiple && !!app.mesh?.isGroup
+  if(item.meshesOnly) return !app.selection?.some(m=>m.isGroup)
+  if(item.single) return !!app.mesh && !multiple && !app.mesh.isGroup
+  return !item.requiresMesh || !!app.mesh
+}
 
 function controller(scene,side){
   const group=new T.Group()
@@ -77,8 +88,7 @@ export function controls(app,xr){
       previewSelection=hoveredAxis?app.selection:null
       if(!hoveredAxis) app.previewAxis=null
     },
-    available:item=>item.multiple?app.selection?.length>1:
-      !item.requiresMesh || (!!app.mesh && (!item.single || !(app.selection?.length>1))),
+    available:item=>available(app,item),
     getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
     onOption:(group,value)=>{
       if(group==='symmetry') setSymmetry(app.mesh,value)
@@ -275,7 +285,7 @@ export function controls(app,xr){
         }
         const radius=settings[h.side]/1000
         h.ball.scale.setScalar(radius)
-        if(!modifier && !(app.selection?.length>1) && app.mesh && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
+        if(!modifier && !(app.selection?.length>1) && app.mesh && !app.mesh.isGroup && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
         else{
           h.inside.clear()
           h.mirrored.clear()

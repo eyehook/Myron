@@ -69,6 +69,6 @@ export function menu(app){
   app.scene.add(panel.object)
   return {ui,panel,refresh,status,update(){
     ui.update('active',{enabled:app.names.length>0,values:[-1,...app.names.map((_,i)=>i)],value:-1},{silent:true})
-    ui.update('current',{label:short(app.name+' · '+app.names.length+' mesh(es)')})
+    ui.update('current',{label:short(app.name+' · '+app.names.length+' object(s)')})
   }}
 }

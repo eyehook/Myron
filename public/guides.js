@@ -1,3 +1,4 @@
+import {localBounds,modelBounds} from './bounds.js'
 import * as T from './three/three.module.min.js'
 
 export const guideStyle={
@@ -100,13 +101,13 @@ export function guides(workspace){
       entry.mesh=mesh
       entry.version=mesh.revision
       frame.copy(matrix)
-      box.makeEmpty()
-      for(const part of mesh.parts) box.union(part.geometry.boundingBox)
+      localBounds(mesh,box)
       box.getCenter(center)
       box.getSize(size)
       line.matrix.makeTranslation(center).scale(size).premultiply(frame)
       line.matrixWorldNeedsUpdate=true
-      entry.bounds.copy(box).applyMatrix4(frame)
+      if(mesh.isGroup) modelBounds(mesh,frame,entry.bounds)
+      else entry.bounds.copy(box).applyMatrix4(frame)
     }
     if(!dirty) return
     lastMesh=null
@@ -178,8 +179,7 @@ export function guides(workspace){
     lastMode=mode
     local.matrix.copy(matrix)
     local.matrixWorldNeedsUpdate=true
-    bounds.makeEmpty()
-    for(const part of mesh.parts) bounds.union(part.geometry.boundingBox)
+    localBounds(mesh,bounds)
     local.visible=mesh.symmetry!=='Off'
     if(local.visible){
       const {min,max}=bounds

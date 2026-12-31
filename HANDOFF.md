@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 11 with alignment axis hover preview is **v0.7.21**. All 103 automated tests passed, including simulated XR box selection, live order changes, axis hover and cleanup, transformed hierarchies, cancellation and GLB isolation. Quest USB forwarding and the local build were verified. In-headset appearance remains untested. Check threshold feel, blue volume visibility, axis preview readability, selection feedback and sustained performance on the headset.
+Milestone 12 is **v0.7.22**. All 114 automated tests passed. Blender 5.3.1 imported a nested group sample with the expected parent relationships, world positions, triangle counts, UVs and material slots. The user tested v0.7.22 on Quest and confirmed it worked well.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -19,11 +19,13 @@ Milestone 11 with alignment axis hover preview is **v0.7.21**. All 103 automated
 | 9 | Ordered multiple selection, collective grips and batch Object commands |
 | 10 | Interactive single-axis alignment and B to deselect all |
 | 11 | Live replacement and additive object box selection |
+| 12 | Atomic nested groups, hierarchy history and GLB export |
 
 ## Interaction decisions to preserve
 
 - Start with no selection and foveation off. Center the workspace 1 m along the initial view and 50 cm down. Keep the grid level.
-- A + either trigger toggles membership on a fresh press. The last member is active. An empty click with A held leaves selection intact. A plain trigger replaces a multiple selection. Only a single selection allows vertex editing and symmetry controls. Boxes are white with yellow for active.
+- A + either trigger toggles membership on a fresh press. The last member is active. An empty click with A held leaves selection intact. A plain trigger replaces a multiple selection. Only a single individual mesh allows vertex editing and symmetry controls. Boxes are white with yellow for active.
+- Object → Group creates an explicit parent. Only outermost groups and ungrouped meshes appear in model.meshes. Use entity.isGroup to identify editor groups, since imported Three.js groups remain structural. Ungroup releases one level. Preserve cached member frames and underlying mesh identities. Duplicate and Delete include the entire group subtree. Never apply transforms to a group.
 - Drag from empty space with either trigger. Capture A at press for additive selection. The physical threshold is in selection.js (boxSelection.threshold). Cache model-axis bounds once the drag starts. Rank the nearest new center last and use scene order for ties. Restore the original order on tracking loss. Keep the blue volume outside the model and tune its faces and edges in guideStyle. Alignment retains its own input routing.
 - Grips manipulate the selection around combined model bounds. Transform only the highest selected nodes. Reject unsafe turns collectively. A restores the original arrangement while retaining translation and scale. Duplicate makes siblings in selection order. Delete runs deepest first. Apply preserves selected child resets through compensation nodes. Keep one history entry per command or grip. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
 - B clears selection outside menus and grabs. Hovering over an Align axis shows one translucent plane through the yellow box center. Object → Align → X/Y/Z centers the white boxes on the yellow reference. Grip one white box to choose among three matching coordinates or use the palm menu for all. Grip empty space or use both grips to inspect the workspace. Keep workspace ownership until both grips release and refresh the inverse workspace transform on the next individual grab. Exit retains selection. B or an unmodified empty trigger commits and clears. Keep one history entry. Alignment planes use guideStyle.alignmentOpacity and alignmentPadding.
@@ -40,6 +42,7 @@ All browser modules below live in [public/](public/).
 | --- | --- |
 | main.js, input.js | XR lifecycle, frame loop, controller routing and radial command definitions |
 | radial.js, menu.js | Reusable palm menu and separate Tactile settings menu, respectively |
+| groups.js, bounds.js | Recorded hierarchy changes, group-local and model-axis bounds |
 | alignment.js | Cached model bounds, alignment choices and nested translation compensation |
 | selection.js, mesh.js, edit.js | Logical vertices, render buffers, grabs and shared undo/redo |
 | view.js, guides.js, precision.js | Workspace, grid, markers, visual guides, symmetry and constraints |

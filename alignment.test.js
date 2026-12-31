@@ -180,7 +180,7 @@ function xr(t,axis){
   }
   down();up()
   click(2,5)
-  click(4,5)
+  click(5,6)
   if(!axis) return {a,b,app,history,l,r,step,up,down,click,aim}
   click('XYZ'.indexOf(axis),3)
   assert.equal(history.alignment?.axis,axis)
@@ -466,11 +466,11 @@ test('Align hover switches axis without editing, clears on loss, Back, close and
   aim(0,3)
   click(-1,3)
   assert.equal(app.previewAxis,null)
-  click(4,5)
+  click(5,6)
   aim(1,3)
   down()
   assert.equal(app.previewAxis,null)
-  up();click(2,5);click(4,5)
+  up();click(2,5);click(5,6)
   click(0,3)
   assert.equal(app.previewAxis,null)
   assert.equal(history.alignment.axis,'X')

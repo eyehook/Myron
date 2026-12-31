@@ -1,3 +1,4 @@
+import {modelBounds} from './bounds.js'
 import {Box3,Matrix4,Vector3} from './three/three.module.min.js'
 
 // Replace arrays on change so history can retain an ordered selection.
@@ -32,9 +33,7 @@ export class SelectionBox {
       if(keep?.has(mesh)) continue
       matrix.identity()
       for(let node=mesh.frame;node && node!==workspace;node=node.parent) matrix.premultiply(node.matrix)
-      const box=new Box3()
-      for(const part of mesh.parts) box.union(part.geometry.boundingBox)
-      box.applyMatrix4(matrix)
+      const box=modelBounds(mesh,matrix,new Box3())
       this.candidates.push({mesh,box,center:box.getCenter(new Vector3())})
     }
   }

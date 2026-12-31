@@ -24,7 +24,7 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 | Right B | Deselect all. During alignment, commit first. Menus and active grabs ignore B. |
 | Left X / Y | Undo / redo across meshes. Disabled during grabs. |
 
-Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one object remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
+Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one individual mesh remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
 
 With exactly one mesh selected and A released, the trigger checks its vertices first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
 
@@ -47,7 +47,7 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
 - **Object** acts on the entire selection. Duplicate selects the copies in the original order. Delete clears the selection. Apply and Clear preserve the active object. Each command takes one undo step.
-- **Symmetry** appears only for a single selection. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
+- **Symmetry** appears only for one individual mesh. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
 - **Constraint** is always available. Choose Free, X, Y, Z, XY, XZ or YZ. This affects all objects until changed, even across selection changes and imports. Double-ended arrows mark allowed grid directions. A two-axis mode also shows a translucent plane.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
 
@@ -57,16 +57,28 @@ To start from scratch, export any work you want to keep, then choose **Files →
 
 ### Object operations
 
-Select an object, turn your left palm up, choose **Object**, then touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
+Select one or more objects, turn your left palm up, choose **Object**, then touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
 
 | Command | What happens |
 | --- | --- |
 | **Duplicate** | An independent copy starts exactly on top of the original. Release the trigger and grip to move the selected copy away. Its symmetry setting and existing partners carry over. |
 | **Delete** | Removes the selected mesh immediately, without confirmation. Nothing remains selected, so grips move the workspace. Undo brings the object back and selects it. |
-| **Apply Transforms** | Keeps the object and its children in place. Bakes the object's local position, rotation and scale into its vertices, resets its transform and turns symmetry off. Its origin now matches the parent's origin. |
+| **Group** | Combines two or more selected objects under a new parent. Select groups and meshes together to nest them. |
+| **Ungroup** | Releases the immediate children of a single selected group at their current positions. The last child becomes active. |
+| **Apply Transforms** | Available for mesh-only selections. Keeps the object and its children in place. Bakes the object's local position, rotation and scale into its vertices, resets its transform and turns symmetry off. Its origin now matches the parent's origin. |
 | **Clear Transforms** | Resets the local position and rotation to zero and scale to one. Geometry and symmetry stay intact. The object can move or change size, and children follow it. |
 
-Apply and Clear keep the selected mesh active. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, the Files panel reports the error.
+Apply and Clear preserve the selection and active object. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, the Files panel reports the error.
+
+### Working with groups
+
+Select at least two objects and choose **Object → Group**. The yellow outline encloses the whole group. Even the gaps between members inside that outline can be targeted. Grips, A + Trigger, box selection and alignment treat the group as one object. A group can be the yellow alignment reference. The Mesh panel lists only selectable objects.
+
+Choose **Object → Ungroup** with just one group selected to release one level. Nested groups stay intact. Ungroup until the mesh you want is accessible, then select it alone to edit vertices or symmetry. Its previous symmetry partners are retained.
+
+**Duplicate** copies the entire group hierarchy with independent editable geometry. **Delete** removes the entire subtree. **Clear Transforms** resets the group relative to its parent and leaves the children’s local transforms alone. **Apply Transforms** is hidden for any selection containing a group.
+
+GLB export preserves group names, hierarchy and transforms. On import, Myron treats these parents as ordinary transform nodes, so their meshes are individually accessible again.
 
 ### Interactive alignment
 
@@ -169,9 +181,13 @@ Creation is one history entry. Undo first reverses later transforms and vertex e
 
 ## Object operations and history
 
-`public/objects.js` records operations against the affected object references. Replay uses those references regardless of current selection. Duplicate creates a sibling with a new Three.js UUID and an available numbered name such as `Cube.001`. A logical vertex is identified by its owning mesh and local ID. The copy has fresh vertex records in the same order, so triangle membership, neighbors, render slots, shading fans and symmetry partner IDs transfer directly. The pairing array is copied, including self references for centerline vertices. No positional matching runs. Only the selected mesh and its material primitives are copied. Child objects remain with the source.
+`public/objects.js` records operations against the affected object references. Replay uses those references regardless of current selection. Duplicate creates a sibling with a new Three.js UUID and an available numbered name such as `Cube.001`. A logical vertex is identified by its owning mesh and local ID. The copy has fresh vertex records in the same order, so triangle membership, neighbors, render slots, shading fans and symmetry partner IDs transfer directly. The pairing array is copied, including self references for centerline vertices. No positional matching runs. For an individual mesh, only its material primitives are copied. Other child objects remain with the source. Explicit editor groups copy all descendants.
 
-**Hierarchy.** Delete detaches the object and stores its scene and editor list indices. If it has descendants, a transform-only group at the same sibling index carries their original parent transform. Undo restores the actual node, children, ordering, symmetry and selection. Apply compensates each direct child's local matrix C with M × C, where M is the original local object matrix. If translation, rotation and scale cannot represent the product accurately, an intermediate group retains M and the child retains C. This preserves shear from nested nonuniform scales and rotations. These groups are part of the resulting scene hierarchy and can appear as empty nodes in Blender. Clear leaves child transforms untouched.
+**Grouping.** Grouping places a parent at the center of the selected model bounds with model-axis orientation and unit scale. The shared parent is preferred when possible. Otherwise the group goes under the model root. When an imported mesh and its descendant are selected together, the mesh carries its subtree once. Ungroup releases the direct children in selection order and restores access to their imported descendants. Undo Group restores original parents and sibling order. Ungroup uses the current group parent and placement. Both operations preflight local transforms and reject singular matrices, unsupported manual child transforms or conversions requiring shear.
+
+The local outline and point test use the cached union of descendant mesh boxes in group coordinates. For alignment, constraints, snapping and box selection, each cached mesh box is transformed into model coordinates before taking the union. Ordinary group motion leaves these local caches valid because the member transforms stay fixed.
+
+**Mesh hierarchy.** Delete detaches the object and stores its scene and editor list indices. If it has descendants, a transform-only group at the same sibling index carries their original parent transform. Undo restores the actual node, children, ordering, symmetry and selection. Apply compensates each direct child's local matrix C with M × C, where M is the original local object matrix. If translation, rotation and scale cannot represent the product accurately, an intermediate group retains M and the child retains C. This preserves shear from nested nonuniform scales and rotations. These groups are part of the resulting scene hierarchy and can appear as empty nodes in Blender. Clear leaves child transforms untouched.
 
 **Geometry.** Apply maps logical points to M × p and writes their render slots. It normalizes inverse-transpose transformed normals and transforms tangent directions by the linear part of M. A negative determinant reverses triangle winding in both the index buffer and the logical faces and flips tangent handedness. Texture coordinates, adjacency and hard-edge groups stay intact. The parent and workspace transforms never enter M. Bounds and shading references refresh for later edits.
 

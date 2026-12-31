@@ -1,26 +1,13 @@
-import {Box3,Matrix3,Matrix4,Vector3} from './three/three.module.min.js'
+import {modelBounds,relativeMatrix} from './bounds.js'
+import {Box3,Matrix3,Vector3} from './three/three.module.min.js'
 import {transform} from './edit.js'
-
-function modelMatrix(node,workspace){
-  const matrix=new Matrix4()
-  for(;node!==workspace;node=node.parent){
-    if(!node) throw Error('Detached alignment object')
-    if(node.matrixAutoUpdate) node.updateMatrix()
-    matrix.premultiply(node.matrix)
-  }
-  const det=matrix.determinant()
-  if(!det || !Number.isFinite(det)) throw Error('Invalid alignment transform')
-  return matrix
-}
 
 function capture(mesh,key,workspace){
   const {node}=mesh
   if(!node.matrixAutoUpdate) throw Error('Unsupported manual transform')
-  const box=new Box3()
-  for(const part of mesh.parts) box.union(part.geometry.boundingBox)
-  box.applyMatrix4(modelMatrix(mesh.frame,workspace))
+  const box=modelBounds(mesh,relativeMatrix(mesh.frame,workspace),new Box3())
   const min=box.min[key],max=box.max[key]
-  const inverse=modelMatrix(node.parent,workspace).invert()
+  const inverse=relativeMatrix(node.parent,workspace).invert()
   const direction=new Vector3()
   direction[key]=1
   direction.applyMatrix3(new Matrix3().setFromMatrix4(inverse))

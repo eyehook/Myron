@@ -1,3 +1,4 @@
+import {groupData,regroup} from './groups.js'
 import * as T from './three/three.module.min.js'
 import {MeshData} from './mesh.js'
 import {transform,restore} from './edit.js'
@@ -14,29 +15,43 @@ function insert(parent,node,index){
 
 function duplicate(app,mesh,names){
   const {node,parts}=mesh,{scene,meshes}=app.model
-  const parent=node.parent,copy=node.clone(false)
-  const materials=new Map()
+  const parent=node.parent,materials=new Map(),nodes=new Map(),states=[]
   function cloneMaterial(m){
     if(!materials.has(m)) materials.set(m,m.clone())
     return materials.get(m)
   }
-  const copies=parts.map(part=>{
-    const next=part===node?copy:part.clone(false)
-    next.geometry=part.geometry.clone()
-    next.material=Array.isArray(part.material)?part.material.map(cloneMaterial):cloneMaterial(part.material)
-    if(next!==copy) copy.add(next)
+  function cloneNode(source,recursive){
+    const next=source.clone(false)
+    nodes.set(source,next)
+    if(source.isMesh){
+      next.geometry=source.geometry.clone()
+      next.material=Array.isArray(source.material)?source.material.map(cloneMaterial):cloneMaterial(source.material)
+    }
+    if(recursive) for(const child of source.children) next.add(cloneNode(child,true))
     return next
-  })
-  const base=(node.name||mesh.frame.name||'Mesh').replace(/\.\d{3,}$/,'')
-  let i=1
-  do copy.name=base+'.'+String(i++).padStart(3,'0')
-  while(scene.getObjectByName(copy.name)||names.has(copy.name))
-  names.add(copy.name)
-  const created=new MeshData(copies,copy,null,mesh)
-  const state=symmetry(mesh)
+  }
+  const copy=cloneNode(node,mesh.isGroup)
+  if(!mesh.isGroup) for(const part of parts) if(part!==node) copy.add(cloneNode(part,false))
+  function entity(source){
+    const target=nodes.get(source.node)
+    const base=(source.node.name||source.frame.name||'Mesh').replace(/\.\d{3,}$/,'')
+    let i=1
+    do target.name=base+'.'+String(i++).padStart(3,'0')
+    while(scene.getObjectByName(target.name)||names.has(target.name))
+    names.add(target.name)
+    if(source.isGroup){
+      const members=source.members.map(entity)
+      const lookup=new Map(source.members.map((m,i)=>[m,members[i]]))
+      return groupData(target,source.children.map(m=>lookup.get(m)),members)
+    }
+    const result=new MeshData(source.parts.map(part=>nodes.get(part)),target,null,source)
+    states.push([result,symmetry(source)])
+    return result
+  }
+  const created=entity(mesh)
   return {created,replay(forward){
     if(forward){
-      Object.assign(created,state)
+      for(const [m,state] of states) Object.assign(m,state)
       parent.add(copy)
       meshes.push(created)
       copy.updateWorldMatrix(true,true)
@@ -50,6 +65,7 @@ function duplicate(app,mesh,names){
 // GLTFLoader groups material primitives in a single frame. Only those
 // render parts belong to this operation, never other child objects.
 function descendants(mesh){
+  if(mesh.isGroup) return []
   const children=mesh.node.children.filter(child=>!mesh.parts.includes(child))
   for(const part of mesh.parts) if(part!==mesh.node){
     if(part.parent!==mesh.node || !localMatrix(part).equals(identity)) throw Error('Unsupported primitive frame')
@@ -65,7 +81,7 @@ function deletion(app,mesh){
   const carrier=new T.Group()
   carrier.name='ParentTransform'
   restore(carrier,transform(node))
-  const state=symmetry(mesh)
+  const state=mesh.isGroup?null:symmetry(mesh)
   return {deleted:mesh,replay(forward){
     if(forward){
       parent.remove(node)
@@ -81,7 +97,7 @@ function deletion(app,mesh){
       for(const entry of children) insert(entry.parent,entry.child,entry.index)
       node.updateWorldMatrix(true,true)
       meshes.splice(index,0,mesh)
-      Object.assign(mesh,state)
+      if(state) Object.assign(mesh,state)
     }
   }}
 }
@@ -246,6 +262,8 @@ export function operate(app,action){
   const {mesh,history}=app
   if(!mesh || app.busy || history.locked) return false
   const selection=app.selection??[mesh]
+  if(action==='apply' && selection.some(m=>m.isGroup)) return false
+  if(action==='group'||action==='ungroup') return regroup(app,selection,action==='group')
   const selected=new Set(selection.map(m=>m.node))
   for(const node of selected) if(!node.matrixAutoUpdate) throw Error('Unsupported manual transform')
   const ops=[],names=new Set()

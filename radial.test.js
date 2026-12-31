@@ -366,7 +366,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   let value='Free',selected=false
   const changes=[]
   const {menu,step,click}=fixture({
-    available:item=>!item.multiple && (!item.requiresMesh||selected),
+    available:item=>!item.multiple && !item.groupOnly && (!item.requiresMesh||selected),
     getToggle:()=>false,
     getOption:()=>value,
     onOption:(group,next)=>{changes.push([group,next]);value=next}
@@ -597,4 +597,68 @@ test('hover notifications use stable item identities and clear on replacement an
   assert.equal(events.at(-1),items[1])
   menu.dismiss()
   assert.equal(events.at(-1),null)
+})
+
+test('XR Group and Ungroup dismiss, guard held triggers and keep the group atomic',async t=>{
+  const model=await load('Cube'),a=model.meshes[0],b=(await load('Cube')).meshes[0]
+  b.node.position.x=3
+  model.scene.add(b.node)
+  model.meshes.push(b)
+  workspace.add(model.scene)
+  workspace.updateMatrixWorld(true)
+  t.after(()=>workspace.remove(model.scene))
+  const app={scene:new T.Scene(),model,selection:[a,b],history:new History(),reset(){},
+    get mesh(){return this.selection.at(-1)},
+    refreshMeshes(value){this.selection=[value].flat()},
+    activate(i,toggle){
+      const m=model.meshes[i]
+      if(toggle && this.selection.includes(m)) this.selection=[]
+      else this.selection=[m]
+    },menu:{panel:{removePointer(){}},ui:{}}}
+  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  const sources=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat(),
+    gamepad:{axes:[],buttons:Array.from({length:6},()=>({pressed:false}))}}))
+  const [l,r]=sources
+  const pose=m=>({transform:{matrix:m.elements}})
+  const frame={session:{inputSources:sources,visibilityState:'visible'},getPose:pose,
+    getViewerPose:()=>pose(mat().setPosition(0,.238,.6))}
+  function step(pressed=false){
+    r.gamepad.buttons[0].pressed=pressed
+    return tick(frame,.01)[1]
+  }
+  function click(i,n){
+    const angle=2*Math.PI*i/n
+    r.targetRaySpace.setPosition(.115*Math.sin(angle),.238+.115*Math.cos(angle),.2)
+    step();step(true);step(true);step()
+  }
+  function action(i,n){
+    l.gripSpace.identity()
+    step()
+    l.gripSpace.makeRotationZ(Math.PI/2)
+    click(2,5)
+    click(i,n)
+    assert.ok(step().group.visible)
+    assert.ok(!app.history.locked)
+    l.gripSpace.identity()
+    step()
+  }
+  action(4,6)
+  const g=app.mesh
+  assert.ok(g.isGroup)
+  r.targetRaySpace.setPosition(.5,.5,.565)
+  assert.ok(!step(true).grab)
+  assert.equal(app.mesh,g)
+  step()
+  r.gamepad.buttons[4].pressed=true
+  step(true)
+  assert.equal(app.selection.length,0)
+  r.gamepad.buttons[4].pressed=false
+  step()
+  r.targetRaySpace.setPosition(1.5,0,.065)
+  step(true);step()
+  assert.equal(app.mesh,g)
+  action(3,4)
+  assert.equal(app.mesh,b)
+  assert.equal(app.selection[0],a)
+  assert.equal(app.history.past.length,2)
 })
