@@ -192,10 +192,10 @@ test('aggregate gap targeting, additive and replacement boxes, single outline an
   assert.ok(root.children[1].visible && !root.children[0].visible)
   display.dispose()
   const options=()=>radialItems.find(i=>i.label==='Object').children.filter(i=>available(app,i)).map(i=>i.label)
-  assert.deepEqual(options(),['Duplicate','Delete','Clear Transforms','Ungroup'])
-  assert.ok(!available(app,radialItems.find(i=>i.label==='Symmetry')))
+  assert.deepEqual(options(),['Duplicate','Delete','Ungroup'])
+  assert.ok(!available(app,radialItems.find(i=>i.label==='Mesh')))
   app.selection=select(app.selection,c,true)
-  assert.deepEqual(options(),['Duplicate','Delete','Clear Transforms','Group','Align'])
+  assert.deepEqual(options(),['Duplicate','Delete','Group'])
   assert.equal(operate(app,'apply'),false)
   for(const additive of [true,false]){
     app.selection=[c]

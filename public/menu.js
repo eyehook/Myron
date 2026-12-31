@@ -1,6 +1,6 @@
 import * as T from './three/three.module.min.js'
 import {UIModel,HTMLRenderer,XRRenderer} from './tactile/index.js'
-import {steps,settings,limits,rebuild} from './view.js'
+import {steps,settings,limits,rebuild,grid} from './view.js'
 import {samples,list,load,save} from './files.js'
 
 export function menu(app){
@@ -12,7 +12,8 @@ export function menu(app){
     return {id,label,type:range?'slider':'checkbox',value:settings[id],...range,onChange:value=>{
       settings[id]=value
       if(id==='wire') app.display()
-      if(ui.get('Grid').visible) rebuild()
+      if(id==='grid') grid.visible=value
+      else if(ui.get('Grid').visible) rebuild()
     }}
   }
   const mm={min:limits[0],max:limits[1],step:1}

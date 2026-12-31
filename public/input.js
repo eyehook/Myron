@@ -12,18 +12,28 @@ import {setSymmetry,symmetryModes,constraints} from './precision.js'
 const options=(group,values)=>values.map(value=>({label:value,group,value}))
 export const radialItems=[
   {label:'Add',children:Object.keys(primitives).map(label=>({label,action:label}))},
-  {label:'Snap',toggle:'snap'},
   {label:'Object',requiresMesh:true,children:[
     {label:'Duplicate',action:'duplicate'},
     {label:'Delete',action:'delete'},
-    {label:'Apply Transforms',action:'apply',meshesOnly:true},
-    {label:'Clear Transforms',action:'clear'},
     {label:'Group',action:'group',multiple:true},
-    {label:'Ungroup',action:'ungroup',groupOnly:true},
-    {label:'Align',multiple:true,children:['X','Y','Z'].map(axis=>({label:axis,action:'align'+axis,alignAxis:axis}))}
+    {label:'Ungroup',action:'ungroup',groupOnly:true}
   ]},
-  {label:'Symmetry',single:true,requiresMesh:true,children:options('symmetry',symmetryModes)},
-  {label:'Constraint',children:options('constraint',constraints)},
+  {label:'Mesh',single:true,children:[
+    {label:'Symmetry',children:options('symmetry',symmetryModes)}
+  ]},
+  {label:'Transform',children:[
+    {label:'Constraint',children:options('constraint',constraints)},
+    {label:'Align',multiple:true,children:['X','Y','Z'].map(axis=>({label:axis,action:'align'+axis,alignAxis:axis}))},
+    {label:'Apply Transforms',action:'apply',meshesOnly:true},
+    {label:'Clear Transforms',action:'clear',requiresMesh:true}
+  ]},
+  {label:'Snap',toggle:'snap'},
+  {label:'View',children:[
+    {label:'Grid',toggle:'grid'},
+    {label:'Wireframe',toggle:'wire'},
+    {label:'Vertex Handles',toggle:'markers'},
+    {label:'Reset Workspace',action:'reset'}
+  ]},
   {label:'Settings',action:'settings'}
 ]
 
@@ -31,7 +41,7 @@ export function available(app,item){
   const multiple=app.selection?.length>1
   if(item.multiple) return multiple
   if(item.groupOnly) return !multiple && !!app.mesh?.isGroup
-  if(item.meshesOnly) return !app.selection?.some(m=>m.isGroup)
+  if(item.meshesOnly) return !!app.mesh && !app.mesh.isGroup && !app.selection?.some(m=>m.isGroup)
   if(item.single) return !!app.mesh && !multiple && !app.mesh.isGroup
   return !item.requiresMesh || !!app.mesh
 }
@@ -66,7 +76,8 @@ export function controls(app,xr){
       toggle()
     }else{
       try{
-        if(id.startsWith('align')){
+        if(id==='reset') app.reset()
+        else if(id.startsWith('align')){
           const axis=id.at(-1)
           app.history.alignment=new Alignment(app.selection,axis,workspace)
           radial.setItems(['Min','Center','Max'].map((label,action)=>({label,action})),{

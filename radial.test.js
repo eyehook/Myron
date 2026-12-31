@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import * as T from './public/three/three.module.min.js'
 import {RadialMenu} from './public/radial.js'
 import {testMenu} from './public/radial-demo.js'
-import {controls,radialItems} from './public/input.js'
+import {available,controls,radialItems} from './public/input.js'
 import {History} from './public/edit.js'
 import {load} from './public/files.js'
 import {workspace,settings} from './public/view.js'
@@ -279,17 +279,19 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 })
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
-  assert.deepEqual(radialItems.map(i=>i.label),['Add','Snap','Object','Symmetry','Constraint','Settings'])
+  assert.deepEqual(radialItems.map(i=>i.label),['Add','Object','Mesh','Transform','Snap','View','Settings'])
   assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
-  const previous=settings.snap,previousConstraint=settings.constraint
+  const previous={...settings}
   settings.snap=false
-  t.after(()=>{workspace.remove(model.scene);workspace.visible=true;settings.snap=previous;settings.constraint=previousConstraint})
+  t.after(()=>{workspace.remove(model.scene);workspace.visible=true;Object.assign(settings,previous)})
   const panel={object:new T.Group(),removePointer(){},tick(){},updatePointer(){return {}}}
   panel.object.visible=false
-  const ui={setValue(id,value){settings[id]=value}}
-  const app={model,history,scene:new T.Scene(),reset(){},menu:{panel,ui},
+  const writes=[]
+  const ui={setValue(id,value){writes.push([id,value]);settings[id]=value}}
+  let resets=0
+  const app={model,history,scene:new T.Scene(),reset(){resets++},menu:{panel,ui},
     refreshMeshes(mesh){this.mesh=mesh},activate(){assert.fail('trigger leaked')}}
   const tick=controls(app,{addEventListener(){},getReferenceSpace(){},getCamera:()=>new T.Camera()})
   const sources=['left','right'].map(handedness=>({handedness,gripSpace:mat(),targetRaySpace:mat(),
@@ -309,14 +311,37 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   }
   const up=()=>left.gripSpace.makeRotationZ(Math.PI/2)
   up()
-  click(0,.123) // Constraint is accessible without a mesh
+  click(.1094,.2735) // Transform without selection
+  click(0,.353) // Constraint
   click(.09,.31)
   assert.equal(settings.constraint,'X')
   click(0,.238)
-  click(.115,.238)
+  click(0,.238)
+  click(.0676,.145) // Snap
   assert.equal(settings.snap,true)
   assert.equal(step(true).group.visible,false)
   assert.equal(settings.snap,true)
+  click(-.0676,.145) // View
+  for(const [id,x,y] of [['grid',0,.353],['wire',.115,.238],['markers',0,.123]]){
+    const before=settings[id]
+    click(x,y)
+    assert.deepEqual(writes.at(-1),[id,!before])
+    assert.equal(settings[id],!before)
+    assert.equal(settings.snap,true)
+    assert.ok(!step(true).group.visible)
+    ui.setValue(id,before)
+    step()
+    click(x,y)
+    assert.equal(settings[id],!before)
+    click(x,y)
+  }
+  click(-.115,.238) // Reset Workspace
+  assert.equal(resets,2) // initial viewer pose and the action
+  assert.ok(step(true).group.visible)
+  assert.equal(history.past.length,0)
+  left.gripSpace.identity()
+  step()
+  up()
   click(0,.353)
   click(0,.238) // Back
   click(0,.353)
@@ -334,13 +359,15 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   left.gripSpace.identity()
   step()
   up()
-  click(0,.123)
+  click(.112,.2124) // Mesh
+  click(0,.353) // Symmetry
   click(.115,.238)
   assert.equal(app.mesh.symmetry,'X')
   assert.ok(app.mesh.pairs.every(i=>i>=0))
   assert.equal(settings.constraint,'X')
   click(0,.238)
-  click(-.0996,.2955)
+  click(0,.238)
+  click(-.09,.31)
   assert.ok(panel.object.visible)
   step()
   buttons[5].pressed=true
@@ -366,16 +393,17 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   let value='Free',selected=false
   const changes=[]
   const {menu,step,click}=fixture({
-    available:item=>!item.multiple && !item.groupOnly && (!item.requiresMesh||selected),
+    available:item=>available({mesh:selected},item),
     getToggle:()=>false,
     getOption:()=>value,
     onOption:(group,next)=>{changes.push([group,next]);value=next}
   })
   menu.setItems(radialItems)
   step()
-  assert.equal(menu.count,4)
-  assert.equal(menu.slots[2].item.label,'Constraint')
-  click(2)
+  assert.equal(menu.count,5)
+  click(1)
+  assert.equal(menu.slots[0].item.label,'Constraint')
+  click(0)
   assert.equal(menu.count,8)
   const [free,x,y]=menu.slots
   assert.equal(free.label.material,free.on)
@@ -394,13 +422,13 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   menu.close()
   selected=true
   step()
-  assert.equal(menu.count,6)
-  assert.equal(menu.slots[2].item.label,'Object')
+  assert.equal(menu.count,7)
+  click(1)
+  assert.deepEqual(menu.slots.slice(0,2).map(s=>s.item.label),['Duplicate','Delete'])
   click(2)
-  assert.deepEqual(menu.slots.slice(0,4).map(s=>s.item.label),['Duplicate','Delete','Apply Transforms','Clear Transforms'])
-  click(4)
-  assert.equal(menu.slots[3].item.label,'Symmetry')
-  click(3)
+  click(2)
+  assert.equal(menu.slots[0].item.label,'Symmetry')
+  click(0)
   assert.equal(menu.count,5)
   click(3)
   assert.deepEqual(changes.at(-1),['symmetry','Z'])
@@ -453,7 +481,7 @@ test('occluded anchor keeps live pointer, navigation and fresh presses at the fr
   assert.ok(menu.ring.quaternion.equals(rotation))
 })
 
-test('XR Object actions dismiss and suppress menu and held triggers without changing global settings',async t=>{
+test('XR Object and Transform actions dismiss and suppress menu and held triggers without changing global settings',async t=>{
   const model=await load('Cube'),history=new History(),initial=model.meshes[0]
   const prior={snap:settings.snap,constraint:settings.constraint}
   settings.snap=true
@@ -475,32 +503,34 @@ test('XR Object actions dismiss and suppress menu and held triggers without chan
     right.gamepad.buttons[0].pressed=pressed
     return tick(frame,.01)[1]
   }
-  function action(x,y){
+  function action(category,index,count){
     left.gripSpace.identity()
     step(false)
     left.gripSpace.makeRotationZ(Math.PI/2)
-    right.targetRaySpace.setPosition(.0996,.1805,.125)
+    const root=2*Math.PI*category/7
+    right.targetRaySpace.setPosition(.115*Math.sin(root),.238+.115*Math.cos(root),.125)
     step(false)
     assert.ok(!step(true).group.visible)
-    right.targetRaySpace.setPosition(x,y,.125)
+    const angle=2*Math.PI*index/count
+    right.targetRaySpace.setPosition(.115*Math.sin(angle),.238+.115*Math.cos(angle),.125)
     step(false)
     assert.ok(step(true).group.visible)
     assert.ok(step(true).group.visible)
     assert.ok(!history.locked)
     assert.ok(step(false).group.visible)
   }
-  action(0,.353)
+  action(1,0,2)
   const copy=app.mesh
   assert.notEqual(copy,initial)
   near(copy.node.position,initial.node.position)
-  action(0,.123)
+  action(3,2,3)
   near(copy.node.position,vec())
   assert.equal(copy.symmetry,'Off')
   history.apply()
-  action(-.115,.238)
+  action(3,1,3)
   near(copy.node.position,vec())
-  near(copy.vertices[0].p,initial.vertices[0].p)
-  action(.115,.238)
+  near(copy.vertices[0].p,initial.vertices[0].p.clone().add(initial.node.position))
+  action(1,1,2)
   assert.equal(app.mesh,undefined)
   assert.equal(model.meshes.length,1)
   assert.equal(history.past.length,3)
@@ -635,14 +665,14 @@ test('XR Group and Ungroup dismiss, guard held triggers and keep the group atomi
     l.gripSpace.identity()
     step()
     l.gripSpace.makeRotationZ(Math.PI/2)
-    click(2,5)
+    click(1,6)
     click(i,n)
     assert.ok(step().group.visible)
     assert.ok(!app.history.locked)
     l.gripSpace.identity()
     step()
   }
-  action(4,6)
+  action(2,3)
   const g=app.mesh
   assert.ok(g.isGroup)
   r.targetRaySpace.setPosition(.5,.5,.565)
@@ -657,8 +687,62 @@ test('XR Group and Ungroup dismiss, guard held triggers and keep the group atomi
   r.targetRaySpace.setPosition(1.5,0,.065)
   step(true);step()
   assert.equal(app.mesh,g)
-  action(3,4)
+  action(2,3)
   assert.equal(app.mesh,b)
   assert.equal(app.selection[0],a)
   assert.equal(app.history.past.length,2)
+})
+
+test('ordinary menu exposes the complete hierarchy for all six selection contexts',()=>{
+  const mesh={},group={isGroup:true}
+  for(const selection of [[],[mesh],[group],[mesh,{}],[group,{isGroup:true}],[group,mesh]]){
+    const app={selection,mesh:selection.at(-1)}
+    const visible=items=>items.filter(item=>available(app,item))
+    const labels=items=>visible(items).map(item=>item.label)
+    const root=visible(radialItems)
+    const sub=label=>root.find(item=>item.label===label).children
+    const any=selection.length>0,multi=selection.length>1,single=any&&!multi&&!app.mesh.isGroup
+    assert.deepEqual(labels(root),['Add',...any?['Object']:[],...single?['Mesh']:[],'Transform','Snap','View','Settings'])
+    assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus'])
+    if(any) assert.deepEqual(labels(sub('Object')),['Duplicate','Delete',...multi?['Group']:single?[]:['Ungroup']])
+    if(single){
+      assert.deepEqual(labels(sub('Mesh')),['Symmetry'])
+      assert.deepEqual(labels(sub('Mesh')[0].children),['Off','X','Y','Z'])
+    }
+    const transform=sub('Transform')
+    assert.deepEqual(labels(transform),['Constraint',...multi?['Align']:[],
+      ...any&&!selection.includes(group)?['Apply Transforms']:[],...any?['Clear Transforms']:[]])
+    assert.deepEqual(labels(transform[0].children),['Free','X','Y','Z','XY','XZ','YZ'])
+    if(multi) assert.deepEqual(labels(transform[1].children),['X','Y','Z'])
+    assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Reset Workspace'])
+    assert.equal(root.find(item=>item.label==='Snap').toggle,'snap')
+    assert.equal(root.at(-1).action,'settings')
+  }
+})
+
+test('seven root buttons fit and all View indicators follow external changes',()=>{
+  const values={grid:true,wire:false,markers:true,snap:false}
+  const {menu,click,step}=fixture({available:item=>available({mesh:{}},item),
+    getToggle:id=>values[id],onToggle:(id,value)=>{values[id]=value}})
+  menu.setItems(radialItems)
+  step()
+  assert.equal(menu.count,7)
+  assert.equal(menu.radius,menu.config.ringRadius)
+  for(let i=0;i<7;i++){
+    const {position}=menu.slots[i].ball
+    assert.ok(position.distanceTo(menu.slots[(i+1)%7].ball.position)>2*menu.config.sphereRadius)
+  }
+  click(5)
+  for(const [index,id] of ['grid','wire','markers'].entries()){
+    const slot=menu.slots[index]
+    assert.equal(slot.label.material,values[id]?slot.on:slot.off)
+    values[id]=!values[id]
+    step()
+    assert.equal(slot.label.material,values[id]?slot.on:slot.off)
+    click(index)
+    assert.equal(slot.label.material,values[id]?slot.on:slot.off)
+    assert.equal(menu.stack.length,2)
+  }
+  click(4)
+  assert.equal(menu.count,7)
 })

@@ -45,19 +45,20 @@ A small empty click with A leaves the selection alone. Losing tracking on the dr
 With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the previous level.
 
 - **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
+- **Object** appears with a selection. Duplicate and Delete act on the entire selection. Group appears for two or more objects, and Ungroup appears for one group.
+- **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
+- **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
-- **Object** acts on the entire selection. Duplicate selects the copies in the original order. Delete clears the selection. Apply and Clear preserve the active object. Each command takes one undo step.
-- **Symmetry** appears only for one individual mesh. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
-- **Constraint** is always available. Choose Free, X, Y, Z, XY, XZ or YZ. This affects all objects until changed, even across selection changes and imports. Double-ended arrows mark allowed grid directions. A two-axis mode also shows a translucent plane.
+- **View** toggles Grid, Wireframe and Vertex Handles without closing the menu. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
 
-Creation, Object commands and Settings dismiss the ring. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
+Creation, Object commands, transform commands and Settings dismiss the ring. Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
 ### Object operations
 
-Select one or more objects, turn your left palm up, choose **Object**, then touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
+Select one or more objects, turn your left palm up, choose **Object** for duplication, deletion or grouping, or **Transform** for applying or clearing transforms. Touch a command with the selector center and pull the trigger. Each change takes one undo step (X to undo, Y to redo). The commands ignore snapping, movement constraints and workspace zoom.
 
 | Command | What happens |
 | --- | --- |
@@ -83,7 +84,7 @@ GLB export preserves group names, hierarchy and transforms. On import, Myron tre
 ### Interactive alignment
 
 1. Select two or more objects by dragging a box or using **A + Trigger**. The yellow object is the reference.
-2. Open **Object → Align** and hover over **X**, **Y** or **Z**. A translucent red, green or blue plane passes through the yellow box’s center perpendicular to the highlighted axis. Move the pointer away to restore the constraint guide. Pull the trigger to align. The white boxes immediately center on the reference along that model axis. The colored planes mark its minimum, center and maximum. Snap and movement constraints are suspended.
+2. Open **Transform → Align** and hover over **X**, **Y** or **Z**. A translucent red, green or blue plane passes through the yellow box’s center perpendicular to the highlighted axis. Move the pointer away to restore the constraint guide. Pull the trigger to align. The white boxes immediately center on the reference along that model axis. The colored planes mark its minimum, center and maximum. Snap and movement constraints are suspended.
 3. Lower your palm. Grip inside a white box with either hand and move along the chosen axis. The object jumps to the nearest of three positions where its minimum, center or maximum matches the corresponding reference coordinate. Release to leave it there. Only one grip can adjust an object at a time. Overlapping boxes use the normal targeting order, so an unselected object or the reference can block a grab.
 4. To inspect the result, grip empty space to move and rotate the workspace. Both grips also let you scale it, even if you started by adjusting an object. The object stays at its last snap. Release one grip to keep moving the workspace with the other. Release both before grabbing another object. Undo and redo leave your viewpoint unchanged.
 5. Raise your palm for **Min**, **Center** or **Max** to move all white boxes together. These actions keep the ring open. Lowering the palm hides the ring and keeps alignment active.
@@ -95,7 +96,7 @@ Alignment uses model-axis enclosures of the transformed local geometry boxes. Th
 
 The filled radio circle marks the current choice. Picking an option keeps the submenu open. Use Back to combine settings. A new or imported object starts with symmetry Off, and the editor starts with movement Free. Neither choice adds an undo step.
 
-For example, select a cube, choose **Symmetry → X** and **Constraint → XY**, and pull a corner on the right. With the cube aligned to the grid, its partner moves the opposite way in X and the same way in Y. Both keep their original Z. Turn on Snap to place the primary corner on the grid in X and Y. On a rotated mesh, the shared legal direction may be narrower than the displayed global constraint.
+For example, select a cube, choose **Mesh → Symmetry → X** and **Transform → Constraint → XY**, and pull a corner on the right. With the cube aligned to the grid, its partner moves the opposite way in X and the same way in Y. Both keep their original Z. Turn on Snap to place the primary corner on the grid in X and Y. On a rotated mesh, the shared legal direction may be narrower than the displayed global constraint.
 
 In Free mode, wrist rotation still rotates vertices about the grab point. Axis and plane modes use only the tracked controller’s positional displacement, excluding the rotating selection sphere offset. They constrain one-grip object translation too. Two-grip object scaling, workspace manipulation and Add placement are unchanged. Deselecting hides both guides.
 
@@ -148,7 +149,7 @@ const modal = menu.update(headPose, hands, allowed)
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
 
-For a mutually exclusive choice, define each item as `{label, group, value}`. Provide `getOption(group)` and `onOption(group, value)` in the constructor options. The host supplies one current value per group. A press on that value does nothing. Other presses request a change without closing the level. Visible indicators follow host state each frame using cached empty and filled graphics. An optional `available(item)` predicate filters items when a level opens or is revisited. Myron uses `requiresMesh` for Object and Symmetry and `single` to hide Symmetry during multiple selection.
+For a mutually exclusive choice, define each item as `{label, group, value}`. Provide `getOption(group)` and `onOption(group, value)` in the constructor options. The host supplies one current value per group. A press on that value does nothing. Other presses request a change without closing the level. Visible indicators follow host state each frame using cached empty and filled graphics. An optional `available(item)` predicate filters items when a level opens or is revisited. Myron uses `requiresMesh` for Object and Clear Transforms and `single` to show Mesh only for one editable mesh.
 
 Constructor overrides use the keys in `radialDefaults`.
 
