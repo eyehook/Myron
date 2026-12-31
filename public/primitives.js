@@ -111,7 +111,8 @@ export function createPrimitive(type,model,workspace,tip,step){
 // Undo runs after all later edits have been reversed. Keep the actual mesh
 // detached for redo so its topology, material and vertex references survive.
 export function addPrimitive(app,type,workspace,tip,step){
-  const {model,mesh:previous}=app
+  const {model}=app
+  const previous=app.selection??app.mesh
   const created=createPrimitive(type,model,workspace,tip,step)
   const {scene,meshes}=model
   function setPresent(present){

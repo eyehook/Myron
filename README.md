@@ -16,14 +16,17 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 | Input | Action |
 | --- | --- |
 | Either trigger | Grab available vertices, select a mesh at the sphere center or press in empty space to deselect. Release to commit an edit. |
-| Either grip | With a mesh selected, translate and rotate it. With no selection, move and rotate the workspace. |
-| Both grips | With a mesh selected, scale it uniformly. With no selection, move, rotate and scale the workspace. |
+| A + either trigger | Toggle the object under the sphere center. A miss keeps the selection. |
+| Either grip | Translate and rotate the selection. With no selection, move and rotate the workspace. |
+| Both grips | Scale the selection uniformly. With no selection, move, rotate and scale the workspace. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
 | Right A | Restore the initial grip orientation and hold for translation only with either hand. Both grips still scale. |
 | Right B | Unassigned. |
 | Left X / Y | Undo / redo across meshes. Disabled during grabs. |
 
-The trigger checks the active mesh first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
+Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one object remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
+
+With exactly one mesh selected and A released, the trigger checks its vertices first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
 
 With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. A miss clears the selection, hides vertex markers and sets the Mesh slider to **None**. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
 
@@ -35,8 +38,8 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 
 - **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
-- **Object** appears when a mesh is active. Duplicate, delete, apply or clear its transforms.
-- **Symmetry** appears when a mesh is active. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
+- **Object** acts on the entire selection. Duplicate selects the copies in the original order. Delete clears the selection. Apply and Clear preserve the active object. Each command takes one undo step.
+- **Symmetry** appears only for a single selection. Choose Off, X, Y or Z for that mesh. The tinted, outlined plane marks its local origin along that axis. Switching meshes restores each mesh’s choice.
 - **Constraint** is always available. Choose Free, X, Y, Z, XY, XZ or YZ. This affects all objects until changed, even across selection changes and imports. Double-ended arrows mark allowed grid directions. A two-axis mode also shows a translucent plane.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
 
@@ -112,7 +115,7 @@ const modal = menu.update(headPose, hands, allowed)
 - For toggles, `getToggle(id)` reads the host boolean and `onToggle(id, requestedValue)` requests its inverse. The component reads back the authoritative value each visible frame. It swaps between cached label and switch textures without rebuilding the level or adding a draw call.
 - `menu.dismiss()` clears hover, feedback and navigation, and blocks reopening until the tracked palm leaves the opening range. Tracking loss alone does not rearm it. `menu.setItems(items)` closes the menu and replaces the hierarchy. `menu.close()` resets navigation. Call `menu.dispose()` on teardown to release scene objects, materials, geometry and cached label textures.
 
-For a mutually exclusive choice, define each item as `{label, group, value}`. Provide `getOption(group)` and `onOption(group, value)` in the constructor options. The host supplies one current value per group. A press on that value does nothing. Other presses request a change without closing the level. Visible indicators follow host state each frame using cached empty and filled graphics. An optional `available(item)` predicate filters items when a level opens or is revisited. Myron uses the item’s `requiresMesh` flag to omit Symmetry without a selection.
+For a mutually exclusive choice, define each item as `{label, group, value}`. Provide `getOption(group)` and `onOption(group, value)` in the constructor options. The host supplies one current value per group. A press on that value does nothing. Other presses request a change without closing the level. Visible indicators follow host state each frame using cached empty and filled graphics. An optional `available(item)` predicate filters items when a level opens or is revisited. Myron uses `requiresMesh` for Object and Symmetry and `single` to hide Symmetry during multiple selection.
 
 Constructor overrides use the keys in `radialDefaults`.
 
@@ -177,7 +180,11 @@ public/mesh.js stores stable vertex IDs, local positions, render attribute slots
 
 Original normal direction groups per vertex define smoothing boundaries. Affected triangles supply area-weighted normals. Each group rotates its authored normal by the change from its initial geometric normal. This approximates custom normals under large deformations. UVs and material assignments stay in place. Dirty geometries refresh bounds and existing UV tangents. The exporter receives a clone of the editable scene root with wireframe disabled. Workspace, grid, controllers and markers are outside this hierarchy. Three.js may restructure primitives, re-encode images and omit unsupported extension data. Only the default scene is edited. Use uncompressed static triangle GLBs with embedded resources. Animation, skins, morph targets, GPU instancing, external resources and Draco, Meshopt or KTX2 decoding are unsupported.
 
-**Object grip sessions.** The first grip captures the node, local transform, constraint and snap increments. Hand changes and single-hand A transitions start fresh phases. Each phase captures its own transform and pivot. The session orientation remains available until the last release. Undo and redo store one transform pair, skipping equivalent results including opposite quaternion signs.
+**Multiple selections.** The pivot and movement guide use the combined model-axis enclosure of the selected local boxes. The pivot stays fixed within a phase. Snap and constraints apply once to the collection. Free angular snap starts from model axes for a new collective gesture and tracks the collective orientation across phases. A restores the original arrangement with the accumulated displacement and uniform scale. Only the highest selected nodes change local transforms. Selected descendants contribute bounds and inherit exactly one change. A turn that would require shear on any root holds the last valid turn for all roots. Manual root matrices and singular parent transforms block the entire grip.
+
+Each duplicate is a sibling of its source, including separately selected descendants. Delete works deepest first. Applying transforms to a directly selected parent and child keeps the original parent transform in a compensation node so both edited nodes can reset their own local transforms. Selection and gripping never add scene nodes. Symmetry pairings survive manipulation. The editor draws pooled 12-edge boxes outside the exported model.
+
+**Object grip sessions.** The first grip captures the selected nodes, local transforms, constraint and snap increments. Hand changes and single-hand A transitions start fresh phases. Each phase captures its own transform and pivot. The session orientation remains available until the last release. Undo and redo store one transform pair per changed root, skipping equivalent results including opposite quaternion signs.
 
 **Rotation.** For controller orientation C and workspace orientation W, the model rotation is `W⁻¹ (C C₀⁻¹) W`. With Snap off or Angular Snap at zero, Free mode uses the complete relative quaternion. With angular snapping, Myron applies the relative wrist rotation to the phase’s starting model orientation. It chooses the nearest quaternion from the grid of products `Qx(i × step) Qy(j × step) Qz(k × step)` using the largest absolute dot product. This fixed XYZ convention supports compound poses. When a sequence of exact turns lands between grid poses, the nearest grid pose wins. The wrist path never enters the calculation. The exact phase start remains available to prevent a jump on grabbing an off-grid import. Axis and plane constraints instead project the quaternion vector onto the permitted axis, retain the scalar part and round the resulting relative twist angle. A degenerate twist yields identity.
 

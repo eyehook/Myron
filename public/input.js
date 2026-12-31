@@ -16,7 +16,7 @@ export const radialItems=[
     {label:'Apply Transforms',action:'apply'},
     {label:'Clear Transforms',action:'clear'}
   ]},
-  {label:'Symmetry',requiresMesh:true,children:options('symmetry',symmetryModes)},
+  {label:'Symmetry',single:true,requiresMesh:true,children:options('symmetry',symmetryModes)},
   {label:'Constraint',children:options('constraint',constraints)},
   {label:'Settings',action:'settings'}
 ]
@@ -58,7 +58,7 @@ export function controls(app,xr){
       }
     }
   },{
-    available:item=>!item.requiresMesh || !!app.mesh,
+    available:item=>!item.requiresMesh || (!!app.mesh && (!item.single || !(app.selection?.length>1))),
     getOption:group=>group==='symmetry'?app.mesh.symmetry:settings.constraint,
     onOption:(group,value)=>{
       if(group==='symmetry') setSymmetry(app.mesh,value)
@@ -151,6 +151,7 @@ export function controls(app,xr){
       }
       if(modal) return hands
     }
+    const modifier=right.ready && !!right.source?.gamepad.buttons[4]?.pressed
     for(const h of hands){
       if(!h.rayPose) continue
       const {buttons,axes}=h.source.gamepad
@@ -192,7 +193,7 @@ export function controls(app,xr){
         }
         const radius=settings[h.side]/1000
         h.ball.scale.setScalar(radius)
-        if(app.mesh && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
+        if(!modifier && !(app.selection?.length>1) && app.mesh && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
         else{
           h.inside.clear()
           h.mirrored.clear()
@@ -203,7 +204,7 @@ export function controls(app,xr){
             h.inside.clear()
           }else if(!app.history.active){
             const index=meshAt(app.model.meshes,h.point)
-            app.activate(index)
+            app.activate(index,modifier)
           }
         }
         if(h.grab){
@@ -221,7 +222,7 @@ export function controls(app,xr){
       history.endGrip()
       manipulate()
     }else{
-      if(!history.grip) history.beginGrip(app.mesh,settings.constraint,settings.snap?settings.step:0,settings.angular)
+      if(!history.grip) history.beginGrip(app.selection?.length>1?app.selection:app.mesh,settings.constraint,settings.snap?settings.step:0,settings.angular)
       if(history.grip.workspace) manipulate(a,b||undefined)
       else history.grip.move(a,b,workspace,right.ready && right.low)
     }

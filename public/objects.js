@@ -12,7 +12,7 @@ function insert(parent,node,index){
   children.splice(index,0,children.pop())
 }
 
-function duplicate(app,mesh){
+function duplicate(app,mesh,names){
   const {node,parts}=mesh,{scene,meshes}=app.model
   const parent=node.parent,copy=node.clone(false)
   const materials=new Map()
@@ -30,7 +30,8 @@ function duplicate(app,mesh){
   const base=(node.name||mesh.frame.name||'Mesh').replace(/\.\d{3,}$/,'')
   let i=1
   do copy.name=base+'.'+String(i++).padStart(3,'0')
-  while(scene.getObjectByName(copy.name))
+  while(scene.getObjectByName(copy.name)||names.has(copy.name))
+  names.add(copy.name)
   const created=new MeshData(copies,copy,null,mesh)
   const state=symmetry(mesh)
   return {created,replay(forward){
@@ -43,7 +44,6 @@ function duplicate(app,mesh){
       parent.remove(copy)
       meshes.splice(meshes.indexOf(created),1)
     }
-    app.refreshMeshes(forward?created:mesh)
   }}
 }
 
@@ -83,7 +83,6 @@ function deletion(app,mesh){
       meshes.splice(index,0,mesh)
       Object.assign(mesh,state)
     }
-    app.refreshMeshes(forward?undefined:mesh)
   }}
 }
 
@@ -92,7 +91,7 @@ function localMatrix(node){
   return node.matrix
 }
 
-function compensation(mesh,matrix){
+function compensation(mesh,matrix,selected){
   return descendants(mesh).map(child=>{
     const combined=new T.Matrix4().multiplyMatrices(matrix,localMatrix(child))
     if(!combined.elements.every(Number.isFinite)) throw Error('Invalid child transform')
@@ -102,7 +101,7 @@ function compensation(mesh,matrix){
     // Keep an extra TRS level when combining these rotations and scales
     // would otherwise require decomposing shear.
     const exact=combined.elements.every((v,i)=>Math.abs(check.elements[i]-v)<=1e-12*Math.max(1,Math.abs(v)))
-    if(exact && child.matrixAutoUpdate) return forward=>restore(child,forward?after:before)
+    if(exact && child.matrixAutoUpdate && !selected.has(child)) return forward=>restore(child,forward?after:before)
     const carrier=new T.Group(),parent=child.parent,index=parent.children.indexOf(child)
     carrier.name='ChildTransform'
     restore(carrier,transform(mesh.node))
@@ -214,7 +213,7 @@ function writeGeometry(mesh,state,flip){
   }
 }
 
-function resetOperation(app,mesh,apply){
+function resetOperation(mesh,apply,selected){
   const {node}=mesh,matrix=localMatrix(node),unchanged=matrix.equals(identity)
   if(unchanged && (!apply || mesh.symmetry==='Off')) return
   const before=transform(node),state=apply?symmetry(mesh):null
@@ -223,7 +222,7 @@ function resetOperation(app,mesh,apply){
     const det=matrix.determinant()
     if(!det || !Number.isFinite(det) || !matrix.elements.every(Number.isFinite)) throw Error('Invalid or singular transform')
     flip=det<0
-    children=compensation(mesh,matrix)
+    children=compensation(mesh,matrix,selected)
     baked=bake(mesh,matrix,flip)
     original=captureGeometry(mesh,flip)
   }
@@ -234,24 +233,53 @@ function resetOperation(app,mesh,apply){
     }
     if(apply) Object.assign(mesh,forward?{symmetry:'Off',pairs:null}:state)
     restore(node,forward?reset:before)
-    app.refreshMeshes(mesh)
   }}
+}
+
+function depth(mesh){
+  let n=0
+  for(let p=mesh.node.parent;p;p=p.parent) n++
+  return n
 }
 
 export function operate(app,action){
   const {mesh,history}=app
   if(!mesh || app.busy || history.locked) return false
-  if(!mesh.node.matrixAutoUpdate) throw Error('Unsupported manual transform')
-  let op
-  switch(action){
-    case 'duplicate': op=duplicate(app,mesh);break
-    case 'delete': op=deletion(app,mesh);break
-    case 'apply': op=resetOperation(app,mesh,true);break
-    case 'clear': op=resetOperation(app,mesh,false);break
-    default: throw Error('Unknown object operation')
+  const selection=app.selection??[mesh]
+  const selected=new Set(selection.map(m=>m.node))
+  for(const node of selected) if(!node.matrixAutoUpdate) throw Error('Unsupported manual transform')
+  const ops=[],names=new Set()
+  let after=selection
+  if(action==='duplicate'){
+    for(const m of selection) ops.push(duplicate(app,m,names))
+    after=ops.map(op=>op.created)
+  }else if(action==='delete'){
+    // Validate all frames first. Capture sibling indices and surviving
+    // children as each deeper removal takes effect.
+    for(const m of selection) descendants(m)
+    for(const m of [...selection].sort((a,b)=>depth(b)-depth(a))){
+      const op=deletion(app,m)
+      op.replay(true)
+      ops.push(op)
+    }
+    after=[]
+  }else if(action==='apply'||action==='clear'){
+    for(const m of selection){
+      const op=resetOperation(m,action==='apply',selected)
+      if(op) ops.push(op)
+    }
+  }else throw Error('Unknown object operation')
+  if(!ops.length) return false
+  function refresh(list){
+    app.refreshMeshes(list.length>1?list:list[0])
   }
-  if(!op) return false
-  op.replay(true)
-  history.record(op)
+  const batch={ops,replay(forward){
+    if(forward) for(const op of ops) op.replay(true)
+    else for(let i=ops.length-1;i>=0;i--) ops[i].replay(false)
+    refresh(forward?after:selection)
+  }}
+  if(action==='delete') refresh(after)
+  else batch.replay(true)
+  history.record(batch)
   return true
 }

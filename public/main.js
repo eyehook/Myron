@@ -1,3 +1,4 @@
+import {select} from './selection.js'
 import * as T from './three/three.module.min.js'
 import {load} from './files.js'
 import {History} from './edit.js'
@@ -24,7 +25,8 @@ function resize(){
 resize()
 window.addEventListener('resize',resize)
 rebuild()
-const app={scene,history:new History(),
+const app={scene,selection:[],history:new History(),
+  get mesh(){return this.selection.at(-1)},
   install(model,name){
     if(this.model){
       workspace.remove(this.model.scene)
@@ -41,17 +43,21 @@ const app={scene,history:new History(),
     const meshes=this.model.meshes
     this.names=meshes.map((m,i)=>(i+1)+' · '+(m.node.name||m.frame.name||'Mesh'))
     this.menu.update()
-    this.activate(meshes.indexOf(active))
+    const live=new Set(meshes)
+    this.setSelection([active].flat().filter(m=>live.has(m)))
     this.display()
   },
   reset(){reset(this.model.scene,this.viewer)},
-  activate(i){
-    if(this.history.locked) i=this.model.meshes.indexOf(this.mesh)
-    this.menu.ui.update('active',{value:i},{silent:true})
-    if(this.mesh===this.model.meshes[i]) return
+  activate(i,toggle=false){
+    this.setSelection(select(this.selection,this.model.meshes[i],toggle))
+  },
+  setSelection(next){
+    if(this.history.locked) next=this.selection
+    this.menu.ui.update('active',{value:this.model.meshes.indexOf(next.at(-1))},{silent:true})
+    if(next.length===this.selection.length && next.every((m,i)=>m===this.selection[i])) return
     this.dots?.dispose()
-    this.mesh=this.model.meshes[i]
-    this.dots=this.mesh?markers(scene,this.mesh):null
+    this.selection=next
+    this.dots=next.length===1?markers(scene,this.mesh):null
   },
   display(){
     for(const mesh of this.model.meshes) for(const part of mesh.parts)
@@ -103,7 +109,7 @@ renderer.setAnimationLoop((now,frame)=>{
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now
   workspace.updateMatrixWorld()
-  precisionGuides.update(app.mesh,settings.constraint)
+  precisionGuides.update(app.selection.length>1?app.selection:app.mesh,settings.constraint)
   app.dots?.draw(hands)
   renderer.render(scene,camera)
 })

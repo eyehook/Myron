@@ -58,7 +58,57 @@ export function guides(workspace){
     const min=Math.max(extent.x,extent.y,extent.z,1e-6)*.12
     plane.scale.set(Math.max(min,x)*2,Math.max(min,y)*2,1)
   }
+  const pool=[],box=new T.Box3(),center=new T.Vector3()
+  const edges=new T.EdgesGeometry(new T.BoxGeometry())
+  const lines=[0xffffff,0xffff00].map(color=>new T.LineBasicMaterial({...overlay,color,depthTest:false}))
+  let count=0
+  function boxes(list,mode){
+    const n=list?.length??0
+    let dirty=n!==count || mode!==lastMode
+    for(let i=n;i<count;i++){
+      pool[i].line.visible=false
+      pool[i].mesh=null
+    }
+    count=n
+    if(!n) return
+    for(let i=0;i<n;i++){
+      if(!pool[i]){
+        const line=new T.LineSegments(edges,lines[0])
+        line.matrixAutoUpdate=false
+        root.add(line)
+        pool.push({line,frame:new T.Matrix4(),bounds:new T.Box3()})
+      }
+      const entry=pool[i],mesh=list[i],{line,frame}=entry
+      line.visible=true
+      line.material=lines[+(i===n-1)]
+      line.renderOrder=i===n-1?5:4
+      matrix.identity()
+      for(let node=mesh.frame;node && node!==workspace;node=node.parent) matrix.premultiply(node.matrix)
+      if(entry.mesh===mesh && entry.version===mesh.revision && frame.equals(matrix)) continue
+      dirty=true
+      entry.mesh=mesh
+      entry.version=mesh.revision
+      frame.copy(matrix)
+      box.makeEmpty()
+      for(const part of mesh.parts) box.union(part.geometry.boundingBox)
+      box.getCenter(center)
+      box.getSize(size)
+      line.matrix.makeTranslation(center).scale(size).premultiply(frame)
+      line.matrixWorldNeedsUpdate=true
+      entry.bounds.copy(box).applyMatrix4(frame)
+    }
+    if(!dirty) return
+    lastMesh=null
+    lastMode=mode
+    root.visible=true
+    local.visible=false
+    bounds.makeEmpty()
+    for(let i=0;i<n;i++) bounds.union(pool[i].bounds)
+    guide(mode)
+  }
   function update(mesh,mode){
+    if(Array.isArray(mesh)) return boxes(mesh,mode)
+    if(count) boxes(null,mode)
     root.visible=!!mesh && (mesh.symmetry!=='Off'||mode!=='Free')
     if(!root.visible){lastMesh=null;return}
     // Compose local matrices instead of decomposing matrixWorld. This keeps
@@ -83,9 +133,13 @@ export function guides(workspace){
       symmetry.material.color.setHex(style.colors[mesh.symmetry])
       outline.material.color.copy(symmetry.material.color)
     }
+    bounds.applyMatrix4(matrix)
+    guide(mode)
+  }
+  function guide(mode){
     movement.visible=mode!=='Free'
     if(!movement.visible) return
-    bounds.applyMatrix4(matrix).getCenter(movement.position)
+    bounds.getCenter(movement.position)
     bounds.getSize(size).multiplyScalar(style.padding/2)
     const span=Math.max(size.x,size.y,size.z,1e-6)
     fill.visible=mode.length===2
@@ -105,6 +159,9 @@ export function guides(workspace){
   function dispose(){
     lastMesh=null
     root.removeFromParent()
+    edges.dispose()
+    for(const material of lines) material.dispose()
+    pool.length=0
     planeGeometry.dispose()
     lineGeometry.dispose()
     cone.dispose()
