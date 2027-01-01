@@ -128,15 +128,9 @@ export function controls(app,xr){
     selected:item=>settings.tool===item.value,
     activate:item=>onOption('tool',item.value)
   }
+  const panelSpecs=[constraintPanel,toolsPanel]
   function pin(spec){
-    const fresh=!panels.cache.has(spec.id)
-    const panel=panels.open(spec,viewer,left.gripPose??left.rayPose)
-    // Hand clearance can put both palettes on the same side of the viewer.
-    if(fresh) for(const other of panels.opened.values()){
-      if(other===panel || other.object.position.distanceTo(panel.object.position)>.24) continue
-      panel.object.position.y=other.object.position.y+(panel.height+other.height)/2+.025
-      panel.sync()
-    }
+    panels.open(spec,viewer,left.gripPose??left.rayPose)
   }
   let direction=null,hoveredAxis=null,previewSelection=null
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
@@ -283,7 +277,10 @@ export function controls(app,xr){
     if(head){
       const firstPose=!app.viewer
       app.viewer=viewer.fromArray(tracking.transform.matrix)
-      if(firstPose) app.reset()
+      if(firstPose){
+        app.reset()
+        panels.restore(panelSpecs,viewer)
+      }
     }
     for(const h of hands){
       h.rayPose=h.gripPose=null

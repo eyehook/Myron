@@ -85,7 +85,7 @@ To start from scratch, export any work you want to keep, then choose **Files →
 
 ### Floating Tools and Constraint panels
 
-Choose **Tools → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. Both panels can stay open at once. Each stays in physical space as you move around or change the workspace. Closing and pinning a panel again restores its last placement in this session.
+Choose **Tools → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. Both panels can stay open at once. Each stays in physical space as you move around or change the workspace. The browser remembers which panels were open and where you placed them. Enter VR facing your working direction. The layout restores relative to your starting headset position and horizontal heading, then stays fixed as you move. The first upgrade from v0.7.28 keeps panel visibility and resets placement once. Closed panels keep their placement for the next time you pin them. Tool and constraint values are excluded.
 
 - Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same setting. Tool changes wait until active gestures finish.
 - Grip anywhere on the panel, including buttons, edges or the solid back, to move and rotate it. Only the front accepts trigger clicks. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
@@ -162,7 +162,7 @@ The application loads its modules locally. Once loaded, the editor and samples r
 
 `public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Tools and Constraint layouts and resolves both hands before reading the global modifier.
 
-The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. A single cached instance per identity preserves closed placements. Session end detaches the panels and page teardown disposes their resources.
+The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. Register each panel in `panelSpecs` for restoration on the first tracked XR pose. Opening, closing and finishing a grab save the layout in browser localStorage under `myron.panelLayout.v2`. If storage is unavailable, placements remain cached in memory. Session end detaches the panels and page teardown disposes their resources.
 
 ## Reusing the radial menu
 
