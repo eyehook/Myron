@@ -410,3 +410,38 @@ test('back, edge, button and blank grips keep the panel offset without activatin
     assert.ok(!history.locked)
   }
 })
+
+test('Mesh Vertices commits with either tool, dismisses until palm reset and requires fresh input',async t=>{
+  const {mesh,history,l,r,step,button,up,down,choose}=await fixture(t)
+  settings.tool='Vertex Select'
+  settings.snap=true
+  settings.constraint='Z'
+  const aim=i=>{
+    l.targetRaySpace.setPosition(mesh.vertices[i].p.clone().add(v(0,0,.065)))
+    step()
+  }
+  aim(0);button(l,0,true);aim(1);button(l,0,false)
+  assert.equal(mesh.selectedVertices.size,2)
+  down();up();choose(2,8);choose(2,3)
+  r.targetRaySpace.setPosition(0,.353,.25)
+  step();button(r,0,true)
+  assert.equal(history.past.length,1)
+  assert.equal(mesh.vertices.length,7)
+  assert.equal(mesh.selectedVertices.size,1)
+  assert.equal(settings.tool,'Vertex Select')
+  assert.equal(settings.constraint,'Z')
+  assert.ok(settings.snap)
+  const [,right]=step()
+  assert.ok(right.group.visible && !right.ready)
+  assert.ok(!history.locked)
+  button(r,0,false)
+  assert.ok(step()[1].group.visible)
+  down();up();choose(4,8);choose(0,3);down()
+  assert.equal(settings.tool,'Vertex Transform')
+  up();choose(2,8);choose(2,3);choose(0,1)
+  assert.equal(history.past.length,2)
+  assert.equal(mesh.vertices.length,6)
+  assert.equal(mesh.selectedVertices.size,0)
+  assert.ok(step()[1].group.visible)
+  assert.equal(settings.tool,'Vertex Transform')
+})

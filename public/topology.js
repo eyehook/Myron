@@ -2,7 +2,7 @@ import {MeshData} from './mesh.js'
 
 // Each render slot supplies a logical record shared by identity across parts.
 // Construct adjacency, shading fans and bounds entirely off the live scene.
-export function buildTopology(geometries,records,nextLogicalId){
+export function buildTopology(geometries,records,nextLogicalId,sourceFans=null){
   for(const g of geometries){
     const count=g.attributes.position.count
     if(!g.index || g.index.count%3 || !g.index.array.every(i=>i>=0 && i<count))
@@ -17,7 +17,11 @@ export function buildTopology(geometries,records,nextLogicalId){
     }
   }
   const parts=geometries.map(geometry=>({geometry}))
-  const data=new MeshData(parts,null,records,null,true)
+  const data=new MeshData(parts,null,records,null,true,sourceFans)
+  if(sourceFans) for(const {attributes} of geometries){
+    if(!attributes.normal.array.every(Number.isFinite) || (attributes.tangent && !attributes.tangent.array.every(Number.isFinite)))
+      throw Error('Invalid surface directions')
+  }
   if(!data.triangles.length) throw Error('No usable surface on this side')
   const ids=new Set()
   for(const v of data.vertices){

@@ -6,7 +6,7 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts,node=parts[0],logicalIds=null,source=null,rebuild=false){
+  constructor(parts,node=parts[0],logicalIds=null,source=null,rebuild=false,sourceFans=null){
     this.node=node
     this.symmetry='Off'
     this.pairs=null
@@ -72,7 +72,7 @@ export class MeshData {
         slots[root(b)].parent=root(c)
       }
     }
-    const groups=new Map()
+    const groups=new Map(),copiedFans=new Map()
     for(const [i,s] of slots.entries()){
       if(!s.used) continue
       const id=logicalIds?logicalIds[i]:root(i)
@@ -85,8 +85,13 @@ export class MeshData {
       }
       const v=s.vertex=groups.get(id)
       v.slots.push(s)
-      let fan=v.fans.find(f=>f.n.distanceToSquared(s.n)<1e-10)
-      if(!fan) v.fans.push(fan={n:s.n,slots:[],faces:new Set(),base:vec()})
+      // Keep independent shading fans across a weld, even for equal normals.
+      const original=sourceFans?.[i]
+      let fan=original?copiedFans.get(original):v.fans.find(f=>f.n.distanceToSquared(s.n)<1e-10)
+      if(!fan){
+        v.fans.push(fan={n:s.n,slots:[],faces:new Set(),base:vec()})
+        if(original) copiedFans.set(original,fan)
+      }
       fan.slots.push(s)
       s.fan=fan
     }
@@ -107,6 +112,21 @@ export class MeshData {
       })
     }
     this.sync(this.vertices,true,!rebuild)
+    if(sourceFans){
+      // Carry the current authored normal through the change of geometric
+      // normal, then start ordinary edits from the new shading reference.
+      const previous=vec(),rotation=new Quaternion()
+      for(const [source,fan] of copiedFans){
+        previous.setScalar(0)
+        for(const face of source.faces) previous.add(face.normal)
+        previous.normalize()
+        if(!previous.lengthSq() || !fan.base.lengthSq() || previous.equals(fan.base)) continue
+        fan.n.applyQuaternion(rotation.setFromUnitVectors(previous,fan.base))
+        for(const {g,i} of fan.slots) g.attributes.normal.setXYZ(i,fan.n.x,fan.n.y,fan.n.z)
+      }
+      for(const {geometry:g} of parts)
+        if(g.index.count && g.attributes.tangent && g.attributes.uv) g.computeTangents()
+    }
   }
   // IDs are local array indices. Copy the graph by correspondence, including
   // coincident but separate vertices and smoothing fans with equal normals.

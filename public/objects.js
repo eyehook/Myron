@@ -85,6 +85,7 @@ function deletion(app,mesh){
   const state=mesh.isGroup?null:symmetry(mesh)
   return {deleted:mesh,replay(forward){
     if(forward){
+      mesh.selectedVertices?.clear()
       parent.remove(node)
       if(children.length){
         insert(parent,carrier,order)

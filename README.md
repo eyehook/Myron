@@ -32,9 +32,19 @@ Both hands start with **Vertex Transform**. Open **Tools → Vertex Select** to 
 - **Box-select** by pressing away from vertices and dragging more than 8 mm. The box selects through surfaces along model axes. Shrink it to drop vertices. Losing tracking restores the selection from before the drag.
 - **Add** by holding A at the start of either gesture. Without A each new gesture replaces the previous selection. An empty click clears the vertices and keeps the mesh. An empty A-click keeps both.
 - **Transform** by switching to Vertex Transform and grabbing any selected vertex. Green handles show the selection. Yellow marks direct targets, orange shows other selected targets and blue-violet marks mirrored partners. Unselected vertices in a mixed sphere stay put. Grab unselected vertices alone to edit them independently.
-- **Clear** with B. Release and press B again to deselect the mesh. Changing tools, moving the object and undoing ordinary edits preserve selection. Leaving the individual mesh or changing its topology clears selection, including when replaying Symmetrize.
+- **Clear** with B. Release and press B again to deselect the mesh. Changing tools, moving the object and undoing ordinary edits preserve selection. Leaving the individual mesh or replaying a topology change clears selection. Merge selects its surviving results on the initial edit only.
 
 Symmetry includes paired vertices in both paint and box selections. Changing axes adds new partners and keeps earlier selections. Disabling symmetry leaves all selected vertices in place. Only one hand can paint or draw a selection box at a time. Selecting and switching tools leave undo and redo untouched.
+
+### Merge and delete vertices
+
+Paint or box-select vertices on one editable mesh. Open **Mesh → Vertices** with either tool equipped. Each command closes the ring and takes one undo step. Neither changes the active tool, snapping or movement constraints.
+
+- **Merge** joins the selected vertices at their average local position. Every logical vertex counts once, including vertices with several UV or shading representations. You can weld coincident vertices or join distant ones. Surviving results stay selected for Vertex Transform.
+- **Delete** removes the selected vertices and every triangle touching them. Holes stay open. Remaining disconnected pieces stay in the same object. Selection clears.
+- **With symmetry enabled**, both commands include existing partners. Merge averages the two sides separately unless the selection includes a centerline vertex. In that case, all picks merge into one point projected onto the plane. A single mirrored pair has only one vertex per side, so Merge stays hidden.
+
+Cleanup removes collapsed faces, new duplicates and unused vertices. If no triangles survive, Myron deletes the mesh object and keeps its children in place. Undo restores the complete mesh and hierarchy. Topology undo and redo clear vertex selection.
 
 ### Object selection and direct editing
 
@@ -62,6 +72,7 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Object** appears with a selection. Duplicate and Delete act on the entire selection. Group appears for two or more objects, and Ungroup appears for one group.
 - **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
 - **Mesh → Symmetrize** rebuilds one selected mesh. Hover over a direction to see which half survives. For example, **+X to -X** keeps the highlighted positive X side and replaces negative X with its reflection. The plane crosses the local origin. Directions with no usable surface are hidden. Press the trigger to commit, close the ring and enable mirrored editing. Undo restores the previous mesh and symmetry setting in one step.
+- **Mesh → Vertices** appears with selected vertices. Choose Merge or Delete as described above.
 - **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
 - **Tools** selects Vertex Transform or Vertex Select for both hands. Pin opens the floating palette.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
@@ -236,6 +247,8 @@ Pairing persists across movement, selection, undo and redo. Turning symmetry Off
 **Symmetrize.** Each direction clips triangles in local coordinates, treating points within 1e-7 local units of the plane as centerline. Adjacent triangles share cuts by logical edge. Separate render slots retain hard edges and UV seams. Reflected triangles reverse winding and reuse source UVs. Coplanar faces remain once. The operation adds no caps and performs no mesh repair. A mesh entirely on the source side produces two disconnected halves.
 
 The replacement graph uses stable `logicalId` values across changes and dense `id` indices within a topology. Pairing comes directly from reflection. History keeps the affected mesh’s graphs and buffers for exact replay, so repeated operations on dense models can consume substantial memory. Export includes the resulting surfaces and excludes editor guides and pairing metadata.
+
+**Merge and Delete.** `public/vertices.js` remaps logical connectivity and compacts surviving render slots separately for each material primitive. Merged vertices receive fresh logical IDs. When different original triangles collapse to the same connectivity, the first original connectivity in mesh order wins. Existing surfaces sharing that original connectivity keep their winding. Independent shading fans stay separate, even if their normals match. The replacement passes through `public/topology.js` and rebuilds pairings once using the current symmetry axis. Empty results go directly through object deletion.
 
 **Grab ownership.** Only directly targeted positions determine absolute versus relative snapping. Both partners belong to one hand until release. If both are inside, the nearer member drives the pair, with the lower ID winning equal distances. Each frame reflects the primary’s local displacement from its original position and adds it to the original partner position. This includes Free rotation and preserves small initial mismatches. Centerline points stay on the local plane during edits. Unmatched points need no partner. Undo stores actual positions for all changed vertices and never recomputes a reflection.
 

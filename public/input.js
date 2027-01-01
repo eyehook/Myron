@@ -1,3 +1,4 @@
+import {canEditVertices,editVertices} from './vertices.js'
 import {hasSurface,symmetrize} from './symmetrize.js'
 import {PanelManager} from './panels.js'
 import {SelectionBox} from './selection.js'
@@ -27,7 +28,11 @@ export const radialItems=[
   ]},
   {label:'Mesh',single:true,children:[
     {label:'Symmetry',children:options('symmetry',symmetryModes)},
-    {label:'Symmetrize',single:true,children:directions}
+    {label:'Symmetrize',single:true,children:directions},
+    {label:'Vertices',requiresVertices:true,children:[
+      {label:'Merge',action:'mergeVertices'},
+      {label:'Delete',action:'deleteVertices'}
+    ]}
   ]},
   {label:'Transform',children:[
     {label:'Constraint',children:[...options('constraint',constraints),{label:'Pin',action:'pinConstraint'}]},
@@ -47,6 +52,8 @@ export const radialItems=[
 ]
 
 export function available(app,item){
+  if(item.requiresVertices || item.action==='deleteVertices') return canEditVertices(app,'deleteVertices')
+  if(item.action==='mergeVertices') return canEditVertices(app,item.action)
   if(item.sign) return app.selection?.length===1 && !app.mesh.isGroup && hasSurface(app.mesh,item.axis,item.sign)
   if(item.action==='pinTools') return !app.panels?.opened.has('tools')
   if(item.action==='pinConstraint') return !app.panels?.opened.has('constraint')
@@ -143,6 +150,7 @@ export function controls(app,xr){
       try{
         if(id==='pinTools') pin(toolsPanel)
         else if(id==='pinConstraint') pin(constraintPanel)
+        else if(id==='mergeVertices' || id==='deleteVertices') editVertices(app,id)
         else if(id==='reset') app.reset()
         else if(id.startsWith('symmetrize')){
           const item=directions.find(d=>d.action===id)
