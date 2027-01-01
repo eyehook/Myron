@@ -46,6 +46,18 @@ Paint or box-select vertices on one editable mesh. Open **Mesh → Vertices** wi
 
 Cleanup removes collapsed faces, new duplicates and unused vertices. If no triangles survive, Myron deletes the mesh object and keeps its children in place. Undo restores the complete mesh and hierarchy. Topology undo and redo clear vertex selection.
 
+### Edit triangles
+
+With one mesh selected, use either tool to open **Mesh → Triangles**. The submenu appears when the selected vertices define a valid new triangle or fully contain an existing triangle.
+
+- **Create** joins three distinct vertices. They can be on disconnected pieces. Myron rejects collinear points and existing triangles in either winding. Neighboring triangles guide the new face’s direction. Where edges disagree or no edge is shared, the new face turns toward your headset. Check the result with Backface Culling.
+- **Delete** removes only triangles with all three corners selected. **Vertices → Delete** removes every triangle touching any selected vertex. Both remove unused vertices. To repair a triangular hole, use Create while all three vertices remain selected. If a corner was orphaned, use Undo to get it back.
+- **Flip Normals** reverses the winding and shading of every fully selected triangle. You can flip a new face immediately after creating it. The same selection can also include other complete faces.
+
+With symmetry on, Create accepts three corners on one side plus their existing partners. Centerline corners count on both sides. Three centerline corners make just one face. If either side is invalid or already filled, turn symmetry off and select three vertices to repair one side independently. Delete and Flip Normals act on all complete faces in the selection including mirrored picks.
+
+Each command closes the ring, keeps the active tool and retains surviving selected vertices. Undo and redo each take one step and clear vertex selection. New faces inherit nearby materials and corner attributes. Check texture alignment near UV seams. Create does not check for intersections.
+
 ### Object selection and direct editing
 
 Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one individual mesh remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
@@ -73,10 +85,11 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
 - **Mesh → Symmetrize** rebuilds one selected mesh. Hover over a direction to see which half survives. For example, **+X to -X** keeps the highlighted positive X side and replaces negative X with its reflection. The plane crosses the local origin. Directions with no usable surface are hidden. Press the trigger to commit, close the ring and enable mirrored editing. Undo restores the previous mesh and symmetry setting in one step.
 - **Mesh → Vertices** appears with selected vertices. Choose Merge or Delete as described above.
+- **Mesh → Triangles** offers Create, Delete and Flip Normals when applicable.
 - **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
 - **Tools** selects Vertex Transform or Vertex Select for both hands. Pin opens the floating palette.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
-- **View** toggles Grid, Wireframe and Vertex Handles without closing the menu. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
+- **View** toggles Grid, Wireframe, Vertex Handles and Backface Culling without closing the menu. Backface Culling starts off. Enable it in solid view to hide the backs of faces. Export keeps each material’s original sidedness. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
 
 Creation, Object commands, transform commands and Settings dismiss the ring. Tool, Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
@@ -151,7 +164,7 @@ Add or release a hand to switch between moving and scaling. Each switch establis
 ## Models and settings
 
 - **Files** — Slide Model to choose Empty, Cube, Plane, Sphere, Cylinder or a server file. Place self-contained GLBs in `imports/`, refresh, select and press Import selected. Loading replaces the current model and clears history. Export first to keep changes. Export GLB writes the whole model to `exports/name_edited.glb`, then `name_edited_1.glb` and so on. The status shows the result. The server creates both directories. Model files are ignored by Git.
-- **Mesh** — Choose **None** or select the active mesh by number and name. Switch between solid and wireframe, hide markers or adjust marker radius in millimetres.
+- **Mesh** — Choose **None** or select the active mesh by number and name. Switch between solid and wireframe, toggle Backface Culling, hide markers or adjust marker radius in millimetres.
 - **Tools** — Set each sphere radius independently (5–200 mm by default). Limits and grid spacings live in public/view.js.
 - **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. A single vertex snaps immediately to the nearest grid coordinate on each model axis, even if it started off grid. A group keeps its original spacing and offsets. Only the grab point’s displacement rounds to grid increments, with the same correction applied to every vertex. Vertex rotation remains continuous.
 - **Space** — Reset workspace fits the model in front of your current view in VR. Viewing changes and settings never enter undo history.
@@ -249,6 +262,8 @@ Pairing persists across movement, selection, undo and redo. Turning symmetry Off
 The replacement graph uses stable `logicalId` values across changes and dense `id` indices within a topology. Pairing comes directly from reflection. History keeps the affected mesh’s graphs and buffers for exact replay, so repeated operations on dense models can consume substantial memory. Export includes the resulting surfaces and excludes editor guides and pairing metadata.
 
 **Merge and Delete.** `public/vertices.js` remaps logical connectivity and compacts surviving render slots separately for each material primitive. Merged vertices receive fresh logical IDs. When different original triangles collapse to the same connectivity, the first original connectivity in mesh order wins. Existing surfaces sharing that original connectivity keep their winding. Independent shading fans stay separate, even if their normals match. The replacement passes through `public/topology.js` and rebuilds pairings once using the current symmetry axis. Empty results go directly through object deletion.
+
+**Triangle edits.** `public/triangles.js` chooses the positive half as the source for paired creation and considers edge traversal on both sides. A stable logical ID order resolves edge-on or untracked views. Each side selects its own material by shared-edge support, then vertex contact. New faces have independent shading fans. A partial flip splits only render slots used by both flipped and untouched triangles. Topology replay restores recorded buffers and pairing maps. `public/materials.js` keeps editor material copies separate from authored materials and shares textures.
 
 **Grab ownership.** Only directly targeted positions determine absolute versus relative snapping. Both partners belong to one hand until release. If both are inside, the nearer member drives the pair, with the lower ID winning equal distances. Each frame reflects the primary’s local displacement from its original position and adds it to the original partner position. This includes Free rotation and preserves small initial mismatches. Centerline points stay on the local plane during edits. Unmatched points need no partner. Undo stores actual positions for all changed vertices and never recomputes a reflection.
 

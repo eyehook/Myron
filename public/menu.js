@@ -11,7 +11,7 @@ export function menu(app){
   function setting(id,label,range){
     return {id,label,type:range?'slider':'checkbox',value:settings[id],...range,onChange:value=>{
       settings[id]=value
-      if(id==='wire') app.display()
+      if(id==='wire'||id==='cull') app.display()
       if(id==='grid') grid.visible=value
       else if(ui.get('Grid').visible) rebuild()
     }}
@@ -54,7 +54,7 @@ export function menu(app){
       label('status','Cube ready')),
     section('Mesh',
       {id:'active',type:'slider',label:'Active',values:[-1,0],value:-1,format:i=>i<0?'None':short(app.names?.[i]||'Cube'),onChange:i=>app.activate(i)},
-      setting('wire','Wireframe (off for solid)'),setting('markers','Show vertices'),setting('size','Marker radius · mm',{min:1,max:12,step:1})),
+      setting('wire','Wireframe (off for solid)'),setting('cull','Backface Culling'),setting('markers','Show vertices'),setting('size','Marker radius · mm',{min:1,max:12,step:1})),
     section('Tools',setting('left','Left radius · mm',mm),setting('right','Right radius · mm',mm)),
     section('Grid',setting('grid','Show grid'),setting('step','Spacing',{values:steps}),
       setting('extent','Half extent',{values:[.25,.5,1,2,5,10,20]}),

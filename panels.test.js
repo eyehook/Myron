@@ -574,3 +574,27 @@ test('legacy room poses reset once and cached panels follow a different XR entry
   near(manager.open(specs[1],next).object.position,v(.29,-.19,-.48).applyMatrix4(next))
   manager.dispose()
 })
+
+test('XR triangle commands preserve the tool, selection and dismissal guards across hole repair',async t=>{
+  const {mesh,history,up,down,choose,step}=await fixture(t)
+  const face=mesh.triangles[0]
+  mesh.selectedVertices=new Set(face.vs)
+  settings.tool='Vertex Select'
+  function action(i,n){
+    down();up();choose(2,8);choose(3,4);choose(i,n)
+    assert.ok(step()[1].group.visible)
+    assert.equal(mesh.selectedVertices.size,3)
+    assert.ok(!history.locked)
+  }
+  action(0,2) // Delete
+  assert.equal(mesh.triangles.length,11)
+  assert.equal(settings.tool,'Vertex Select')
+  action(0,1) // Create
+  assert.equal(mesh.triangles.length,12)
+  assert.ok(mesh.triangles.at(-1).normal.equals(face.normal))
+  settings.tool='Vertex Transform'
+  action(1,2) // Flip Normals
+  assert.ok(mesh.triangles.at(-1).normal.dot(face.normal)<0)
+  assert.equal(settings.tool,'Vertex Transform')
+  assert.equal(history.past.length,3)
+})

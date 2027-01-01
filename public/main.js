@@ -1,3 +1,4 @@
+import {displaySurfaces} from './materials.js'
 import {select} from './selection.js'
 import * as T from './three/three.module.min.js'
 import {load} from './files.js'
@@ -76,8 +77,7 @@ const app={scene,selection:[],history:new History(),
     this.dots?.draw(hands)
   },
   display(){
-    for(const mesh of this.model.meshes) for(const part of mesh.parts)
-      for(const m of [part.material].flat()) m.wireframe=settings.wire
+    displaySurfaces(this.model,settings)
   }
 }
 app.menu=menu(app)

@@ -1,3 +1,4 @@
+import {authored} from './materials.js'
 import * as T from './three/three.module.min.js'
 import {GLTFLoader} from './three/GLTFLoader.js'
 import {GLTFExporter} from './three/GLTFExporter.js'
@@ -56,6 +57,7 @@ export function encode(scene){
   const root=scene.clone()
   const materials=new Map()
   function solid(m){
+    m=authored(m)
     if(!m.wireframe) return m
     if(!materials.has(m)){
       const copy=m.clone()

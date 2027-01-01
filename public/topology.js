@@ -2,7 +2,7 @@ import {MeshData} from './mesh.js'
 
 // Each render slot supplies a logical record shared by identity across parts.
 // Construct adjacency, shading fans and bounds entirely off the live scene.
-export function buildTopology(geometries,records,nextLogicalId,sourceFans=null){
+export function buildTopology(geometries,records,nextLogicalId,{sourceFans,preserveShading=false,existingFaces=null}={}){
   for(const g of geometries){
     const count=g.attributes.position.count
     if(!g.index || g.index.count%3 || !g.index.array.every(i=>i>=0 && i<count))
@@ -17,7 +17,7 @@ export function buildTopology(geometries,records,nextLogicalId,sourceFans=null){
     }
   }
   const parts=geometries.map(geometry=>({geometry}))
-  const data=new MeshData(parts,null,records,null,true,sourceFans)
+  const data=new MeshData(parts,null,records,null,{sourceFans,preserveShading})
   if(sourceFans) for(const {attributes} of geometries){
     if(!attributes.normal.array.every(Number.isFinite) || (attributes.tangent && !attributes.tangent.array.every(Number.isFinite)))
       throw Error('Invalid surface directions')
@@ -29,8 +29,19 @@ export function buildTopology(geometries,records,nextLogicalId,sourceFans=null){
       throw Error('Invalid logical vertex identity')
     ids.add(v.logicalId)
   }
-  for(const {normal} of data.triangles){
-    if(!normal.lengthSq() || !Number.isFinite(normal.lengthSq())) throw Error('Degenerate triangle in replacement')
+  // A face edit may retain collapsed faces left by earlier vertex grabs.
+  // Permit only the original connectivity. New faces must always have area.
+  let collapsed
+  for(const {normal,vs} of data.triangles){
+    const area=normal.lengthSq()
+    if(!Number.isFinite(area)) throw Error('Invalid triangle in replacement')
+    if(area) continue
+    if(existingFaces){
+      const key=vertices=>vertices.map(v=>v.logicalId).sort((a,b)=>a-b).join(',')
+      collapsed??=new Set(existingFaces.filter(t=>!t.normal.lengthSq()).map(t=>key(t.vs)))
+      if(collapsed.has(key(vs))) continue
+    }
+    throw Error('Degenerate triangle in replacement')
   }
   data.nextLogicalId=nextLogicalId
   return data

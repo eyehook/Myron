@@ -1,3 +1,4 @@
+import {canEditTriangles,editTriangles} from './triangles.js'
 import {canEditVertices,editVertices} from './vertices.js'
 import {hasSurface,symmetrize} from './symmetrize.js'
 import {PanelManager} from './panels.js'
@@ -32,6 +33,11 @@ export const radialItems=[
     {label:'Vertices',requiresVertices:true,children:[
       {label:'Merge',action:'mergeVertices'},
       {label:'Delete',action:'deleteVertices'}
+    ]},
+    {label:'Triangles',triangles:true,children:[
+      {label:'Create',action:'createTriangle'},
+      {label:'Delete',action:'deleteTriangles'},
+      {label:'Flip Normals',action:'flipNormals'}
     ]}
   ]},
   {label:'Transform',children:[
@@ -46,12 +52,15 @@ export const radialItems=[
     {label:'Grid',toggle:'grid'},
     {label:'Wireframe',toggle:'wire'},
     {label:'Vertex Handles',toggle:'markers'},
+    {label:'Backface Culling',toggle:'cull'},
     {label:'Reset Workspace',action:'reset'}
   ]},
   {label:'Settings',action:'settings'}
 ]
 
 export function available(app,item){
+  if(item.triangles || item.action==='createTriangle' || item.action==='deleteTriangles' || item.action==='flipNormals')
+    return canEditTriangles(app,item.action)
   if(item.requiresVertices || item.action==='deleteVertices') return canEditVertices(app,'deleteVertices')
   if(item.action==='mergeVertices') return canEditVertices(app,item.action)
   if(item.sign) return app.selection?.length===1 && !app.mesh.isGroup && hasSurface(app.mesh,item.axis,item.sign)
@@ -145,6 +154,7 @@ export function controls(app,xr){
         if(id==='pinTools') pin(toolsPanel)
         else if(id==='pinConstraint') pin(constraintPanel)
         else if(id==='mergeVertices' || id==='deleteVertices') editVertices(app,id)
+        else if(id==='createTriangle' || id==='deleteTriangles' || id==='flipNormals') editTriangles(app,id)
         else if(id==='reset') app.reset()
         else if(id.startsWith('symmetrize')){
           const item=directions.find(d=>d.action===id)

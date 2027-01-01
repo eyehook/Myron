@@ -1,3 +1,4 @@
+import {authored} from './materials.js'
 import {extendSelection} from './precision.js'
 import {groupData,regroup} from './groups.js'
 import * as T from './three/three.module.min.js'
@@ -18,7 +19,7 @@ function duplicate(app,mesh,names){
   const {node,parts}=mesh,{scene,meshes}=app.model
   const parent=node.parent,materials=new Map(),nodes=new Map(),states=[]
   function cloneMaterial(m){
-    if(!materials.has(m)) materials.set(m,m.clone())
+    if(!materials.has(m)) materials.set(m,authored(m).clone())
     return materials.get(m)
   }
   function cloneNode(source,recursive){

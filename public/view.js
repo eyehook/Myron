@@ -1,7 +1,7 @@
 import * as T from './three/three.module.min.js'
 export const steps=[.01,.025,.05,.1,.25,.5,1]
 export const tools={transform:'Vertex Transform',select:'Vertex Select'}
-export const settings={tool:tools.transform,constraint:'Free',angular:15,step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,left:35,right:35}
+export const settings={tool:tools.transform,constraint:'Free',angular:15,step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,cull:false,left:35,right:35}
 export const limits=[5,200]
 export const workspace=new T.Group(),grid=new T.Group()
 workspace.add(grid)

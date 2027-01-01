@@ -6,7 +6,8 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts,node=parts[0],logicalIds=null,source=null,rebuild=false,sourceFans=null){
+  constructor(parts,node=parts[0],logicalIds=null,source=null,rebuild=null){
+    const {sourceFans,preserveShading}=rebuild??{}
     this.node=node
     this.symmetry='Off'
     this.pairs=null
@@ -112,7 +113,7 @@ export class MeshData {
       })
     }
     this.sync(this.vertices,true,!rebuild)
-    if(sourceFans){
+    if(sourceFans && !preserveShading){
       // Carry the current authored normal through the change of geometric
       // normal, then start ordinary edits from the new shading reference.
       const previous=vec(),rotation=new Quaternion()

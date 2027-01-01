@@ -322,7 +322,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   assert.equal(step(true).group.visible,false)
   assert.equal(settings.snap,true)
   click(-.1,.18) // View
-  for(const [id,x,y] of [['grid',0,.353],['wire',.115,.238],['markers',0,.123]]){
+  for(const [id,x,y] of [['grid',0,.353],['wire',.1094,.2735],['markers',.0676,.145],['cull',-.0676,.145]]){
     const before=settings[id]
     click(x,y)
     assert.deepEqual(writes.at(-1),[id,!before])
@@ -335,7 +335,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
     assert.equal(settings[id],!before)
     click(x,y)
   }
-  click(-.115,.238) // Reset Workspace
+  click(-.1094,.2735) // Reset Workspace
   assert.equal(resets,2) // initial viewer pose and the action
   assert.ok(step(true).group.visible)
   assert.equal(history.past.length,0)
@@ -744,14 +744,14 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
       ...any&&!selection.includes(group)?['Apply Transforms']:[],...any?['Clear Transforms']:[]])
     assert.deepEqual(labels(transform[0].children),['Free','X','Y','Z','XY','XZ','YZ','Pin'])
     if(multi) assert.deepEqual(labels(transform[1].children),['X','Y','Z'])
-    assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Reset Workspace'])
+    assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Backface Culling','Reset Workspace'])
     assert.equal(root.find(item=>item.label==='Snap').toggle,'snap')
     assert.equal(root.at(-1).action,'settings')
   }
 })
 
 test('eight root buttons fit and all View indicators follow external changes',()=>{
-  const values={grid:true,wire:false,markers:true,snap:false}
+  const values={grid:true,wire:false,markers:true,cull:false,snap:false}
   const {menu,click,step}=fixture({available:item=>available({mesh:{}},item),
     getToggle:id=>values[id],onToggle:(id,value)=>{values[id]=value}})
   menu.setItems(radialItems)
@@ -763,7 +763,7 @@ test('eight root buttons fit and all View indicators follow external changes',()
     assert.ok(position.distanceTo(menu.slots[(i+1)%8].ball.position)>2*menu.config.sphereRadius)
   }
   click(6)
-  for(const [index,id] of ['grid','wire','markers'].entries()){
+  for(const [index,id] of ['grid','wire','markers','cull'].entries()){
     const slot=menu.slots[index]
     assert.equal(slot.label.material,values[id]?slot.on:slot.off)
     values[id]=!values[id]
@@ -773,6 +773,6 @@ test('eight root buttons fit and all View indicators follow external changes',()
     assert.equal(slot.label.material,values[id]?slot.on:slot.off)
     assert.equal(menu.stack.length,2)
   }
-  click(4)
+  click(5)
   assert.equal(menu.count,8)
 })

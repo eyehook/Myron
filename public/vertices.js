@@ -5,7 +5,7 @@ import {operate} from './objects.js'
 
 // Use the same effective selection for menu filtering and execution. Insert
 // partners together so exact pairs contribute to both sums in the same order.
-function plan(app,action){
+export function effectiveSelection(app){
   const {mesh,selection,history,model}=app
   if(!mesh?.selectedVertices?.size || mesh.isGroup || selection?.length!==1 ||
      selection[0]!==mesh || !mesh.node.parent || !model.meshes.includes(mesh) ||
@@ -21,6 +21,13 @@ function plan(app,action){
       selected.add(mate)
     }
   }
+  return selected
+}
+
+function plan(app,action){
+  const selected=effectiveSelection(app)
+  if(!selected) return null
+  const {mesh}=app
   if(action==='deleteVertices') return {selected}
   if(action!=='mergeVertices' || selected.size<2) return null
   if(!mesh.pairs) return {groups:[selected]}
@@ -74,6 +81,10 @@ function flat(a,b,c){
 function rounded(out,p){
   return out.set(Math.fround(p.x),Math.fround(p.y),Math.fround(p.z))
 }
+export function degenerate(a,b,c){
+  return flat(a,b,c) || flat(rounded(a32,a),rounded(b32,b),rounded(c32,c))
+}
+
 function connectivity(a,b,c){
   const lo=Math.min(a,b,c),hi=Math.max(a,b,c)
   return lo+'|'+(a+b+c-lo-hi)+'|'+hi
@@ -87,7 +98,7 @@ function survivingFaces(mesh,changes){
     const [x,y,z]=vs,a=redirect(x),b=redirect(y),c=redirect(z)
     if(!a || !b || !c || a===b || b===c || c===a) continue
     if(a!==x || b!==y || c!==z){
-      if(flat(a.p,b.p,c.p) || flat(rounded(a32,a.p),rounded(b32,b.p),rounded(c32,c.p))) continue
+      if(degenerate(a.p,b.p,c.p)) continue
       // First original connectivity wins a new collision. Keep all faces
       // already sharing that connectivity, including intentional back faces.
       const key=connectivity(a.logicalId,b.logicalId,c.logicalId)
@@ -99,6 +110,20 @@ function survivingFaces(mesh,changes){
     count++
   }
   return count?keep:null
+}
+
+export function copyAttributes(input,g,used,extra=0){
+  for(const [name,attr] of Object.entries(input.attributes)){
+    const {array,itemSize,normalized}=attr
+    const data=new array.constructor((used.length+extra)*itemSize)
+    const stride=attr.isInterleavedBufferAttribute?attr.data.stride:itemSize
+    const offset=attr.isInterleavedBufferAttribute?attr.offset:0
+    for(let i=0;i<used.length;i++){
+      const source=used[i]*stride+offset
+      for(let j=0;j<itemSize;j++) data[i*itemSize+j]=array[source+j]
+    }
+    g.setAttribute(name,new BufferAttribute(data,itemSize,normalized))
+  }
 }
 
 // Compact by original render index, never by logical ID or position. Copy
@@ -127,17 +152,7 @@ function compact(input,first,keep,slots,changes,records,fans){
     const begin=offsets[start/3],end=offsets[(start+count)/3]
     if(end>begin) g.addGroup(begin,end-begin,materialIndex)
   }
-  for(const [name,attr] of Object.entries(input.attributes)){
-    const {array,itemSize,normalized}=attr
-    const data=new array.constructor(used.length*itemSize)
-    const stride=attr.isInterleavedBufferAttribute?attr.data.stride:itemSize
-    const offset=attr.isInterleavedBufferAttribute?attr.offset:0
-    for(let i=0;i<used.length;i++){
-      const source=used[i]*stride+offset
-      for(let j=0;j<itemSize;j++) data[i*itemSize+j]=array[source+j]
-    }
-    g.setAttribute(name,new BufferAttribute(data,itemSize,normalized))
-  }
+  copyAttributes(input,g,used)
   for(let i=0;i<used.length;i++){
     const p=changes.get(slots[used[i]].vertex)?.p
     if(p) g.attributes.position.setXYZ(i,p.x,p.y,p.z)
@@ -148,9 +163,14 @@ function compact(input,first,keep,slots,changes,records,fans){
 export function editVertices(app,action){
   const operation=plan(app,action)
   if(!operation) return false
-  const {history,mesh}=app
+  const {mesh}=app
   const {changes,results,next}=remap(mesh,operation)
   const keep=survivingFaces(mesh,changes)
+  return commitFaces(app,keep,changes,results,next)
+}
+
+export function commitFaces(app,keep,changes,results,next){
+  const {mesh}=app
   if(!keep) return operate(app,'delete')
 
   const slots=new Map(mesh.parts.map(p=>[p.geometry,[]]))
@@ -162,10 +182,26 @@ export function editVertices(app,action){
     first+=g.index.count/3
     return result
   })
-  const data=buildTopology(geometries,records,next,fans)
-  setSymmetry(data,mesh.symmetry)
+  const data=buildTopology(geometries,records,next,{sourceFans:fans,existingFaces:mesh.triangles})
+  return commitSurface(app,data,results,changes.size===0 && data.vertices.length===mesh.vertices.length)
+}
+
+// Face edits keep exact pairings whenever all logical vertices survive.
+export function commitSurface(app,data,results,sameVertices=true){
+  const {mesh,history}=app
+  // New slots on an earlier primitive can change dense vertex order.
+  if(!sameVertices) setSymmetry(data,mesh.symmetry)
+  else if(mesh.pairs){
+    const dense=new Map(data.vertices.map(v=>[v.logicalId,v.id]))
+    const original=new Map(mesh.vertices.map(v=>[v.logicalId,v.id]))
+    data.symmetry=mesh.symmetry
+    data.pairs=Int32Array.from(data.vertices,v=>{
+      const old=original.get(v.logicalId)
+      const id=mesh.pairs[old]
+      return id<0?-1:dense.get(mesh.vertices[id].logicalId)
+    })
+  }
   replaceTopology(history,mesh,data)
-  // Only initial execution selects the survivors. Replay clears selection.
-  if(results.size) for(const v of mesh.vertices) if(results.has(v.logicalId)) includeVertex(mesh,v)
+  for(const v of mesh.vertices) if(results.has(v.logicalId)) includeVertex(mesh,v)
   return true
 }

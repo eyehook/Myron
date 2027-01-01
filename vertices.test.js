@@ -137,7 +137,7 @@ test('logical duplicate cleanup preserves existing back faces, removes new confl
 
 test('only meaningful operations appear, stale selections and active gestures cannot commit',()=>{
   const app=cube(),{mesh:m,history:h}=app
-  const item=radialItems.find(i=>i.label==='Mesh').children.at(-1)
+  const item=radialItems.find(i=>i.label==='Mesh').children.find(i=>i.label==='Vertices')
   const labels=()=>item.children.filter(i=>available(app,i)).map(i=>i.label)
   assert.equal(item.label,'Vertices')
   assert.ok(!available(app,item))
