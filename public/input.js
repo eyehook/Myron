@@ -1,3 +1,4 @@
+import {SculptStroke,brushes} from './sculpt.js'
 import {canEditTriangles,editTriangles} from './triangles.js'
 import {canEditVertices,editVertices} from './vertices.js'
 import {hasSurface,symmetrize} from './symmetrize.js'
@@ -46,7 +47,8 @@ export const radialItems=[
     {label:'Apply Transforms',action:'apply',meshesOnly:true},
     {label:'Clear Transforms',action:'clear',requiresMesh:true}
   ]},
-  {label:'Tools',children:[...options('tool',toolOptions),{label:'Pin',action:'pinTools'}]},
+  {label:'Tools',children:[...options('tool',toolOptions),
+    {label:'Sculpt',children:[...options('tool',brushes),{label:'Pin',action:'pinSculpt'}]},{label:'Pin',action:'pinTools'}]},
   {label:'Snap',toggle:'snap'},
   {label:'View',children:[
     {label:'Grid',toggle:'grid'},
@@ -64,6 +66,7 @@ export function available(app,item){
   if(item.requiresVertices || item.action==='deleteVertices') return canEditVertices(app,'deleteVertices')
   if(item.action==='mergeVertices') return canEditVertices(app,item.action)
   if(item.sign) return app.selection?.length===1 && !app.mesh.isGroup && hasSurface(app.mesh,item.axis,item.sign)
+  if(item.action==='pinSculpt') return !app.panels?.opened.has('sculpt')
   if(item.action==='pinTools') return !app.panels?.opened.has('tools')
   if(item.action==='pinConstraint') return !app.panels?.opened.has('constraint')
   const multiple=app.selection?.length>1
@@ -137,7 +140,12 @@ export function controls(app,xr){
     selected:item=>settings.tool===item.value,
     activate:item=>onOption('tool',item.value)
   }
-  const panelSpecs=[constraintPanel,toolsPanel]
+  const sculptPanel={
+    ...toolsPanel,id:'sculpt',title:'Sculpt',config:{side:0,drop:.35},
+    rows:[...brushes.map(value=>[{label:value,value}]),[{label:'Intensity',slider:()=>settings.intensity,
+      adjust:value=>{settings.intensity=value}}]]
+  }
+  const panelSpecs=[constraintPanel,toolsPanel,sculptPanel]
   function pin(spec){
     panels.open(spec,viewer,left.gripPose??left.rayPose)
   }
@@ -152,6 +160,7 @@ export function controls(app,xr){
     }else{
       try{
         if(id==='pinTools') pin(toolsPanel)
+        else if(id==='pinSculpt') pin(sculptPanel)
         else if(id==='pinConstraint') pin(constraintPanel)
         else if(id==='mergeVertices' || id==='deleteVertices') editVertices(app,id)
         else if(id==='createTriangle' || id==='deleteTriangles' || id==='flipNormals') editTriangles(app,id)
@@ -193,7 +202,12 @@ export function controls(app,xr){
   const [left,right]=hands
   const bySide={left,right}
   const viewer=new T.Matrix4()
-  let open=false,viewing=false
+  let open=false,viewing=false,session
+  // An obscured session may stop delivering frames entirely.
+  function visibilityChanged(){
+    if(session?.visibilityState!=='visible' && app.history.stroke?.brush)
+      clear(app.history.stroke.hand)
+  }
   function finishAlignment(deselect){
     const history=app.history
     if(!history.alignment) return
@@ -240,7 +254,10 @@ export function controls(app,xr){
   }
   function clear(h){
     panels.release(h)
-    if(app.history.stroke?.hand===h) app.history.stroke=null
+    if(app.history.stroke?.hand===h){
+      app.history.stroke.finish?.(app.history)
+      app.history.stroke=null
+    }
     if(app.history.box?.hand===h) endBox(true)
     if(app.history.alignment?.grab?.hand===h) app.history.alignment.grab=null
     app.history.end(h)
@@ -267,6 +284,8 @@ export function controls(app,xr){
   }
   app.menu.close=()=>{if(open) toggle()}
   xr.addEventListener('sessionend',()=>{
+    session?.removeEventListener?.('visibilitychange',visibilityChanged)
+    session=null
     panels.endSession()
     finishAlignment(false)
     radial.close()
@@ -279,6 +298,10 @@ export function controls(app,xr){
   })
   return function frame(frame,dt){
     if(!frame) return hands
+    if(frame.session!==session){
+      session=frame.session
+      session.addEventListener?.('visibilitychange',visibilityChanged)
+    }
     const ref=xr.getReferenceSpace()
     const sources=frame.session.inputSources
     if(open) panel.tick(dt)
@@ -303,7 +326,7 @@ export function controls(app,xr){
         // Treat a controller replacement as a tracking gap, even on a hot swap.
         if(radial.open) continue
       }
-      if(!validPose(pose) || frame.session.visibilityState!=='visible'){
+      if((tracking?.transform && !head) || !validPose(pose) || frame.session.visibilityState!=='visible'){
         if(h.group.visible) clear(h)
         continue
       }
@@ -372,7 +395,11 @@ export function controls(app,xr){
       const low=!!buttons[4]?.pressed,high=!!buttons[5]?.pressed
       h.group.quaternion.setFromRotationMatrix(h.pose)
       h.group.visible=true
-      h.brush.visible=settings.tool===tools.select
+      const sculpt=brushes.includes(settings.tool)
+      const drawing=history.stroke?.brush && history.stroke.hand===h
+      h.brush.visible=sculpt || settings.tool===tools.select
+      h.brush.material.color.setHex(!sculpt?0x65ff95:settings.tool===brushes[1] && modifier?0xff5870:0xc08aff)
+      h.ball.material.opacity=drawing ? .32 : .16
       h.ball.visible=!open && !h.panelInput
       h.beam.visible=open
       h.cone.visible=h.panelInput && h.ready
@@ -402,6 +429,7 @@ export function controls(app,xr){
         if(history.box || (history.stroke && history.stroke.hand!==h)){
           h.inside.clear()
           h.mirrored.clear()
+          if(history.stroke?.brush) h.waitAxis=true
           if(grip) h.ready=false
           h.trigger=trigger;h.low=low;h.high=high
           continue
@@ -421,6 +449,7 @@ export function controls(app,xr){
         }
         const axis=axes[3]??axes[1]??0
         if(Math.abs(axis)<=.2) h.waitAxis=false
+        if(history.stroke?.brush) h.waitAxis=true
         if(!h.waitAxis && Math.abs(axis)>.2){
           h.radius=T.MathUtils.clamp(h.radius-axis*90*dt,...limits)
           ui.setValue(h.side,Math.round(h.radius))
@@ -429,14 +458,17 @@ export function controls(app,xr){
         h.ball.scale.setScalar(radius)
         const mesh=app.mesh && !app.mesh.isGroup && !(app.selection?.length>1)?app.mesh:null
         const selecting=mesh && settings.tool===tools.select
-        if(mesh && (selecting || !modifier) && !h.grab && !history.grip){
+        if(mesh && !sculpt && (selecting || !modifier) && !h.grab && !history.grip){
           h.collection=query(mesh,h.point,radius,h.inside,undefined,h.mirrored,selecting)
         }else{
           h.inside.clear()
           h.mirrored.clear()
         }
         if(trigger && !h.trigger && !history.grip && !history.stroke){
-          if(selecting && !history.active){
+          if(mesh && sculpt){
+            if(!history.locked && !panels.active && !hands.some(other=>other.squeezed && other.rayPose))
+              history.stroke=new SculptStroke(mesh,h,workspace,radius,settings.tool,settings.intensity)
+          }else if(selecting && !history.active){
             if(h.inside.size){
               if(!modifier) mesh.selectedVertices.clear()
               history.stroke={hand:h,mesh,vertices:mesh.vertices}
@@ -451,7 +483,7 @@ export function controls(app,xr){
             else history.box=new SelectionBox(h,app.selection,modifier,workspace)
           }
         }
-        if(history.stroke?.hand===h && trigger)
+        if(!history.stroke?.brush && history.stroke?.hand===h && trigger)
           for(const v of h.inside) includeVertex(history.stroke.mesh,v)
         if(h.grab){
           app.history.move(h,workspace,settings.snap?settings.step:0)
@@ -463,7 +495,9 @@ export function controls(app,xr){
     }
     if(history.stroke){
       const {hand}=history.stroke
+      if(hand.trigger || history.stroke.brush===brushes[0]) history.stroke.update?.(dt,modifier)
       if(!hand.trigger){
+        history.stroke.finish?.(history)
         history.stroke=null
         if(hand.squeezed) hand.ready=false
         radial.dismiss()

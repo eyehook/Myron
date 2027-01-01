@@ -280,7 +280,7 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
   assert.deepEqual(radialItems.map(i=>i.label),['Add','Object','Mesh','Transform','Tools','Snap','View','Settings'])
-  assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
+  assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus','Icosphere'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
   const previous={...settings}
@@ -733,7 +733,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
     const sub=label=>root.find(item=>item.label===label).children
     const any=selection.length>0,multi=selection.length>1,single=any&&!multi&&!app.mesh.isGroup
     assert.deepEqual(labels(root),['Add',...any?['Object']:[],...single?['Mesh']:[],'Transform','Tools','Snap','View','Settings'])
-    assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus'])
+    assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus','Icosphere'])
     if(any) assert.deepEqual(labels(sub('Object')),['Duplicate','Delete',...multi?['Group']:single?[]:['Ungroup']])
     if(single){
       assert.deepEqual(labels(sub('Mesh')),['Symmetry','Symmetrize'])

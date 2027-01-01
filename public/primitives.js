@@ -7,7 +7,8 @@ export const primitives={
   Sphere:{radius:.5,columns:12,rows:8},
   Cone:{radius:.5,height:1,segments:12},
   Pyramid:{size:1,height:1},
-  Torus:{radius:.35,tube:.15,columns:16,rows:8}
+  Torus:{radius:.35,tube:.15,columns:16,rows:8},
+  Icosphere:{radius:.5,level:5}
 }
 
 // Logical points are defined once. Render slots may split at UVs and hard edges.
@@ -42,6 +43,46 @@ function geometry(type){
       const j=(i+1)%4
       if(type==='Cube') face(i,j,j+4,i+4)
       else face(i,j,4)
+    }
+  }else if(type==='Icosphere'){
+    const phi=(1+Math.sqrt(5))/2
+    for(const xyz of [[-1,phi,0],[1,phi,0],[-1,-phi,0],[1,-phi,0],
+      [0,-1,phi],[0,1,phi],[0,-1,-phi],[0,1,-phi],
+      [phi,0,-1],[phi,0,1],[-phi,0,-1],[-phi,0,1]])
+      points.push(new T.Vector3(...xyz).setLength(p.radius))
+    let faces=[[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
+      [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+      [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
+      [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]]
+    for(let level=0;level<p.level;level++){
+      const edges=new Map(),next=[]
+      function midpoint(a,b){
+        const key=Math.min(a,b)+':'+Math.max(a,b)
+        if(!edges.has(key)) edges.set(key,points.push(points[a].clone().add(points[b]).setLength(p.radius))-1)
+        return edges.get(key)
+      }
+      for(const [a,b,c] of faces){
+        const x=midpoint(a,b),y=midpoint(b,c),z=midpoint(c,a)
+        next.push([a,x,z],[b,y,x],[c,z,y],[x,y,z])
+      }
+      faces=next
+    }
+    // The meridian follows subdivision edges. Split its slots and center
+    // each polar triangle's tip between its two non-polar longitudes.
+    const slots=new Map()
+    for(const face of faces){
+      const left=face.some(i=>points[i].x<0)
+      const us=face.map(i=>{
+        const {x,z}=points[i]
+        return x===0 && z<0?(left?0:1):.5+Math.atan2(x,z)/(2*Math.PI)
+      })
+      face.forEach((id,k)=>{
+        const n=points[id].clone().normalize()
+        const u=n.x===0 && n.z===0?(us[(k+1)%3]+us[(k+2)%3])/2:us[k]
+        const key=id+':'+u
+        if(!slots.has(key)) slots.set(key,slot(id,u,.5+Math.asin(n.y)/Math.PI,n))
+        indices.push(slots.get(key))
+      })
     }
   }else if(type==='Cone'){
     const {segments:n,radius:r,height:h}=p

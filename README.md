@@ -15,8 +15,8 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 
 | Input | Action |
 | --- | --- |
-| Either trigger | In Vertex Select with one editable mesh, paint or box-select vertices. Otherwise grab available vertices, select a mesh at the sphere center or drag from empty space to box-select. Click empty space to deselect. Release to commit an edit. |
-| A + either trigger | Add to a vertex selection in Vertex Select with one editable mesh. Otherwise toggle the object under the sphere center. Drag from empty space to add objects. |
+| Either trigger | With one editable mesh, sculpt with a brush or paint and box-select in Vertex Select. Otherwise grab available vertices, select a mesh at the sphere center or drag from empty space to box-select. Click empty space to deselect. Release to commit an edit. |
+| A + either trigger | With one editable mesh, A adds in Vertex Select and reverses Inflate. Soft Grab and Smooth ignore A. Otherwise toggle the object under the sphere center. Drag from empty space to add objects. |
 | Either grip | Translate and rotate the selection. With no selection, move and rotate the workspace. |
 | Both grips | Scale the selection uniformly. With no selection, move, rotate and scale the workspace. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
@@ -36,9 +36,21 @@ Both hands start with **Vertex Transform**. Open **Tools → Vertex Select** to 
 
 Symmetry includes paired vertices in both paint and box selections. Changing axes adds new partners and keeps earlier selections. Disabling symmetry leaves all selected vertices in place. Only one hand can paint or draw a selection box at a time. Selecting and switching tools leave undo and redo untouched.
 
+### Sculpting
+
+Start with **Add → Icosphere** for a dense surface. Choose **Tools → Sculpt** and a brush. Pin the Sculpt panel to change brushes and drag **Intensity** from 0 to 100% in 5% steps. Both hands share the setting, initially 50%. Use each thumbstick to size its sphere before pressing the trigger.
+
+- **Soft Grab** captures vertices on press. Move your hand to pull them, with the strongest pull at the center. Return to the start to cancel the displacement.
+- **Inflate / Deflate** moves vertices along the surface normals while held. Hold A to deflate and release A to inflate again within the same stroke. Inward winding reverses the result.
+- **Smooth** relaxes vertices toward their connected neighbors. Holding it still continues smoothing and can shrink the surface.
+
+With one individual mesh selected, the violet ring marks the brush. It turns red for deflation. The sphere brightens during a stroke. Either hand can start one. Release to commit one undo step. Tracking loss commits the last valid edit. Empty presses keep your selection. Grips still work between strokes.
+
+The sphere reaches through thin surfaces. Use **Vertex Select** first to restrict sculpting to selected vertices and their symmetry partners. Darker regions are protected. B clears the mask. Handles hide until you leave sculpting. Brushes respect local symmetry and ignore snapping and movement constraints. They move existing vertices, so magnifying the workspace helps target details but cannot add resolution.
+
 ### Merge and delete vertices
 
-Paint or box-select vertices on one editable mesh. Open **Mesh → Vertices** with either tool equipped. Each command closes the ring and takes one undo step. Neither changes the active tool, snapping or movement constraints.
+Paint or box-select vertices on one editable mesh. Open **Mesh → Vertices** with any tool equipped. Each command closes the ring and takes one undo step. Neither changes the active tool, snapping or movement constraints.
 
 - **Merge** joins the selected vertices at their average local position. Every logical vertex counts once, including vertices with several UV or shading representations. You can weld coincident vertices or join distant ones. Surviving results stay selected for Vertex Transform.
 - **Delete** removes the selected vertices and every triangle touching them. Holes stay open. Remaining disconnected pieces stay in the same object. Selection clears.
@@ -48,7 +60,7 @@ Cleanup removes collapsed faces, new duplicates and unused vertices. If no trian
 
 ### Edit triangles
 
-With one mesh selected, use either tool to open **Mesh → Triangles**. The submenu appears when the selected vertices define a valid new triangle or fully contain an existing triangle.
+With one mesh selected, open **Mesh → Triangles**. The submenu appears when the selected vertices define a valid new triangle or fully contain an existing triangle.
 
 - **Create** joins three distinct vertices. They can be on disconnected pieces. Myron rejects collinear points and existing triangles in either winding. Neighboring triangles guide the new face’s direction. Where edges disagree or no edge is shared, the new face turns toward your headset. Check the result with Backface Culling.
 - **Delete** removes only triangles with all three corners selected. **Vertices → Delete** removes every triangle touching any selected vertex. Both remove unused vertices. To repair a triangular hole, use Create while all three vertices remain selected. If a corner was orphaned, use Undo to get it back.
@@ -80,14 +92,14 @@ A small empty click with A leaves the selection alone. Losing tracking on the dr
 
 With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the previous level.
 
-- **Add** opens Cube, Sphere, Cone, Pyramid and Torus. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
+- **Add** opens Cube, Sphere, Cone, Pyramid, Torus and Icosphere. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Object** appears with a selection. Duplicate and Delete act on the entire selection. Group appears for two or more objects, and Ungroup appears for one group.
 - **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
 - **Mesh → Symmetrize** rebuilds one selected mesh. Hover over a direction to see which half survives. For example, **+X to -X** keeps the highlighted positive X side and replaces negative X with its reflection. The plane crosses the local origin. Directions with no usable surface are hidden. Press the trigger to commit, close the ring and enable mirrored editing. Undo restores the previous mesh and symmetry setting in one step.
 - **Mesh → Vertices** appears with selected vertices. Choose Merge or Delete as described above.
 - **Mesh → Triangles** offers Create, Delete and Flip Normals when applicable.
 - **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
-- **Tools** selects Vertex Transform or Vertex Select for both hands. Pin opens the floating palette.
+- **Tools** selects Vertex Transform, Vertex Select or a Sculpt brush for both hands. Tools → Pin opens just the two vertex tools. Sculpt → Pin opens the brushes and intensity slider.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
 - **View** toggles Grid, Wireframe, Vertex Handles and Backface Culling without closing the menu. Backface Culling starts off. Enable it in solid view to hide the backs of faces. Export keeps each material’s original sidedness. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
@@ -96,9 +108,9 @@ Creation, Object commands, transform commands and Settings dismiss the ring. Too
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
-### Floating Tools and Constraint panels
+### Floating Tools, Sculpt and Constraint panels
 
-Choose **Tools → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. Both panels can stay open at once. Each stays in physical space as you move around or change the workspace. The browser remembers which panels were open and where you placed them. Enter VR facing your working direction. The layout restores relative to your starting headset position and horizontal heading, then stays fixed as you move. The first upgrade from v0.7.28 keeps panel visibility and resets placement once. Closed panels keep their placement for the next time you pin them. Tool and constraint values are excluded.
+Choose **Tools → Pin**, **Tools → Sculpt → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. All three panels can stay open at once. Each stays in physical space as you move around or change the workspace. The browser remembers which panels were open and where you placed them. Enter VR facing your working direction. The layout restores relative to your starting headset position and horizontal heading, then stays fixed as you move. The first upgrade from v0.7.28 keeps panel visibility and resets placement once. Closed panels keep their placement for the next time you pin them. Tool, intensity and constraint values reset on reload.
 
 - Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same setting. Tool changes wait until active gestures finish.
 - Grip anywhere on the panel, including buttons, edges or the solid back, to move and rotate it. Only the front accepts trigger clicks. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
@@ -173,7 +185,7 @@ The application loads its modules locally. Once loaded, the editor and samples r
 
 ## Reusing floating panels
 
-`public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Tools and Constraint layouts and resolves both hands before reading the global modifier.
+`public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Tools, Sculpt and Constraint layouts and resolves both hands before reading the global modifier.
 
 The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. Register each panel in `panelSpecs` for restoration on the first tracked XR pose. Opening, closing and finishing a grab save the layout in browser localStorage under `myron.panelLayout.v2`. If storage is unavailable, placements remain cached in memory. Session end detaches the panels and page teardown disposes their resources.
 
@@ -230,6 +242,7 @@ Defaults in `public/primitives.js` use model units. The local origin is at the b
 | Cone | Radius 0.5, height 1, 12 sides and a base center | 14 | 24 |
 | Pyramid | Square base of side 1, height 1 | 5 | 6 |
 | Torus | Major radius 0.35, tube radius 0.15, 16 × 8 segments | 128 | 256 |
+| Icosphere | Radius 0.5, five subdivisions | 10,242 | 20,480 |
 
 Each generator supplies an explicit logical ID for each render slot to `MeshData`. Hard faces have separate normal groups. Smooth surfaces share logical points across UV seams, including both torus wraps and the sphere poles. Each shape owns its gray material. GLB stores standard render attributes and indices. Reimport uses the seam rules below, so internal editor IDs and history do not travel with the file. Blender retained the exported name `Cube.001` in testing. Three.js strips the period when loading that GLB back into Myron (`Cube001`).
 

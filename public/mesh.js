@@ -163,20 +163,29 @@ export class MeshData {
       }
     }
   }
+  updateFaces(changed){
+    const {faces,tmp}=this.work
+    faces.clear()
+    for(const v of changed) for(const t of v.faces) faces.add(t)
+    for(const t of faces){
+      const [a,b,c]=t.vs
+      t.normal.subVectors(b.p,a.p).cross(tmp.subVectors(c.p,a.p))
+    }
+    return faces
+  }
+  work={faces:new Set(),affected:new Set(),dirty:new Set(),tmp:vec(),sum:vec(),q:new Quaternion()}
   sync(changed,initial=false,updateTangents=true){
     this.revision++
-    const faces=new Set(), affected=new Set(), dirty=new Set()
+    const {affected,dirty,tmp,sum,q}=this.work
+    affected.clear()
+    dirty.clear()
     for(const v of changed){
       for(const s of v.slots){
         if(!initial) s.g.attributes.position.setXYZ(s.i,v.p.x,v.p.y,v.p.z)
         dirty.add(s.g)
       }
-      for(const t of v.faces) faces.add(t)
     }
-    const tmp=vec(), sum=vec(), q=new Quaternion()
-    for(const t of faces){
-      const [a,b,c]=t.vs
-      t.normal.subVectors(b.p,a.p).cross(tmp.subVectors(c.p,a.p))
+    for(const t of this.updateFaces(changed)){
       for(const v of t.vs) affected.add(v)
     }
     for(const v of affected) for(const fan of v.fans){
@@ -193,6 +202,8 @@ export class MeshData {
         }
       }
     }
+    affected.clear()
+    this.work.faces.clear()
     for(const g of dirty){
       if(!initial) g.attributes.position.needsUpdate=g.attributes.normal.needsUpdate=true
       g.computeBoundingBox()
@@ -202,5 +213,6 @@ export class MeshData {
         g.attributes.tangent.needsUpdate=true
       }
     }
+    dirty.clear()
   }
 }

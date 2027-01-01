@@ -100,6 +100,10 @@ export class FloatingPanel {
     const hoverTitle=this.hover || !!this.mover
     if(this.titleActive!==hoverTitle){this.titleActive=hoverTitle;dirty=true}
     for(const item of this.controls){
+      if(item.slider && item.percent!==item.slider()){
+        item.percent=item.slider()
+        dirty=true
+      }
       const selected=item!==this.close && !!this.spec.selected?.(item)
       const enabled=this.enabled(item),hot=enabled && !!item.hover
       if(item.selected!==selected || item.enabled!==enabled || item.hot!==hot){
@@ -141,6 +145,14 @@ export class FloatingPanel {
       if(item.color && enabled){
         ctx.fillStyle=item.color
         ctx.fillRect(x-w/2+.003,-y-h/2+.003,.004,h-.006)
+      }
+      if(item.slider){
+        text(item.label+'    '+item.percent+'%',x,-y-h*.21,w-.016,theme.text)
+        ctx.fillStyle=theme.border
+        ctx.fillRect(x-w/2+.012,-y+h*.21,w-.024,.003)
+        ctx.fillStyle=enabled?theme.accent:theme.border
+        ctx.fillRect(x-w/2+.007+(w-.024)*item.percent/100,-y+h*.09,.01,h*.32)
+        continue
       }
       text((selected?'✓  ':'')+item.label,x,-y,w-.016,enabled?theme.text:'#91a0a6')
     }
@@ -353,6 +365,17 @@ export class PanelManager {
       const state=this.owners.get(hand)
       if(!state) continue
       const {panel,hit,click}=state
+      if(!hand.pressed || hand.squeezed || panel.mover) state.slider=null
+      if(click && hit?.slider && panel.enabled(hit)) state.slider=hit
+      if(state.slider){
+        const slider=state.slider
+        if(panel.enabled(slider)){
+          const x=panel.local.copy(hand.point).applyMatrix4(panel.inverse).x
+          slider.adjust(5*Math.round(20*T.MathUtils.clamp(.5+(x-slider.x)/(slider.w-.024),0,1)))
+          slider.hover=true
+        }
+        continue
+      }
       if(!hit || panel.mover) continue
       hit.hover=true
       if(!click || hit===panel || !panel.enabled(hit)) continue

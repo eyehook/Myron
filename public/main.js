@@ -1,3 +1,5 @@
+import {brushes} from './sculpt.js'
+import {MaskDisplay} from './mask.js'
 import {displaySurfaces} from './materials.js'
 import {select} from './selection.js'
 import * as T from './three/three.module.min.js'
@@ -105,6 +107,7 @@ setInterval(checkVersion,30000)
 document.addEventListener('visibilitychange',checkVersion)
 renderer.xr.addEventListener('sessionend',checkVersion)
 
+const mask=new MaskDisplay()
 const precisionGuides=guides(workspace)
 const input=controls(app,renderer.xr)
 const vr=document.querySelector('#vr')
@@ -126,9 +129,15 @@ renderer.setAnimationLoop((now,frame)=>{
   last=now
   workspace.updateMatrixWorld()
   const {box,alignment}=app.history
-  precisionGuides.update((box && !box.mesh) || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis,app.symmetrizePreview)
-  app.drawMarkers(hands)
-  renderer.render(scene,camera)
+  const sculpt=brushes.includes(settings.tool)
+  const target=(box && !box.mesh) || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh
+  const mode=sculpt && !app.history.grip && target===app.mesh?'Free':settings.constraint
+  precisionGuides.update(target,mode,alignment,box,app.previewAxis,app.symmetrizePreview)
+  if(sculpt) app.dots?.hide()
+  else app.drawMarkers(hands)
+  mask.prepare(sculpt && app.selection.length===1 && !app.mesh.isGroup?app.mesh:null)
+  mask.attach()
+  try{renderer.render(scene,camera)}finally{mask.detach()}
 })
 
 window.addEventListener('pagehide',event=>{
@@ -136,6 +145,7 @@ window.addEventListener('pagehide',event=>{
   renderer.setAnimationLoop(null)
   app.dots?.dispose()
   app.panels.dispose()
+  mask.dispose()
   precisionGuides.dispose()
   app.history.dispose(app.model.scene)
   renderer.dispose()

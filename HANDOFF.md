@@ -4,7 +4,9 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 18 is **v0.7.30**. All 191 automated tests passed. Desktop Chrome verified two-sided viewing, culling and the visible side after flipping. A textured GLB round trip preserved triangle counts, UVs, texture and hierarchy after each command. Flip and Delete ran on 74 meshes in five local GLBs. Create repaired 72 holes. Two deletions orphaned a corner so Create was unavailable. The user confirmed v0.7.30 works on Quest 3. Frame rate was not measured.
+Milestone 19 is **v0.7.32**. The Tools panel shows only Vertex Transform and Vertex Select. Brushes have their own Sculpt panel. All 201 automated tests passed. Desktop Chrome round-tripped a textured cube through GLB after each brush, preserving UVs, shading splits and texture without exporting the mask. The level 5 Icosphere round trip and all three symmetry axes passed in Node.
+
+Quest 3 Browser ran a temporary single-view WebGL benchmark on the Icosphere. Across 16 combinations of Inflate / Deflate and Smooth, 35 and 200 mm radii, X symmetry on/off and half-mask on/off, median CPU update times were 0.8–3.7 ms. Worst observed 95th percentile was 5.6 ms. Browser frame intervals varied between roughly 11 and 33 ms. Geometry count stayed at one and coarse JS heap readings stayed at 27.6 MB. Immersive stereo frame pacing, controller feel and long-session allocation behavior still need hands-on verification.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -26,10 +28,12 @@ Milestone 18 is **v0.7.30**. All 191 automated tests passed. Desktop Chrome veri
 | 16 | Shared Tools menu and palette, persistent vertex selection, whole-selection grabs and solid panels with grip anywhere |
 | 17 | Symmetry-aware Merge and Delete, face and orphan cleanup, atomic topology or object history |
 | 18 | Create, delete and flip triangles from vertex selection, editor-only Backface Culling |
+| 19 | Soft Grab, Inflate / Deflate, Smooth, selection mask tint, pinnable Sculpt panel and level 5 Icosphere |
 
 ## Interaction decisions to preserve
 
 - Start with no selection and foveation off. Center the workspace 1 m along the initial view and 50 cm down. Keep the grid level.
+- Tools → Sculpt shares the active tool with both floating palettes. Radius and 50% default intensity freeze per stroke. History.stroke holds painting or one SculptStroke. A reverses Inflate live. B clears the selection mask between strokes. Keep marker suppression and mask color overrides render-only. Positions replay through ordinary sparse vertex history.
 - Tools starts on Vertex Transform. Vertex Select adds a green sphere ring. With one individual mesh, press over vertices to paint or press elsewhere to start a vertex box. Capture A at press to add. Keep accumulated paint on tracking loss and cancel boxes. MeshData.selectedVertices stores logical records valid only in the current graph. Extend via existing symmetry pairs. Clear on object changes and every topology install. Vertex Transform grabs the entire set on any selected hit. Reserve all members together and retain independent direct grabs elsewhere.
 - Mesh → Vertices → Merge or Delete works under either tool. Normalize picks with existing pairs. Merge each side independently unless any centerline vertex is present, then project the entire average onto the plane. Merge selects only surviving results and their new partners on first execution. Delete and topology replay clear selection. If no faces remain, use ordinary object deletion alone to keep one history entry.
 - Mesh → Triangles uses fully selected faces for Delete and Flip Normals. Create requires one valid triple or a complete paired selection. Use both sides for winding votes, then the viewer in local space. Default to the positive side for mirrored creation. Retain surviving picks on first execution and clear on topology replay. Culling defaults off and shares state with Settings → Mesh. Export and duplication use the original material sidedness.
@@ -57,6 +61,7 @@ All browser modules below live in [public/](public/).
 | groups.js, bounds.js | Recorded hierarchy changes, group-local and model-axis bounds |
 | alignment.js | Cached model bounds, alignment choices and nested translation compensation |
 | selection.js, mesh.js, edit.js | Logical vertices, render buffers, grabs and shared undo/redo |
+| sculpt.js, mask.js | Physical brush targeting, paired deformation, bounded steps, sparse recording and display-only mask tint |
 | triangles.js, materials.js | Face eligibility, winding, per-corner attributes, partial flips and display material isolation |
 | vertices.js | Merge and Delete eligibility, logical remapping, face cleanup and render slot compaction |
 | symmetrize.js, topology.js | Local clipping, seam-aware reflection, validation, topology swaps and replay |
