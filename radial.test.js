@@ -346,6 +346,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   click(0,.238) // Back
   click(0,.353)
   click(.012,.353) // tip inside Cube, off center
+  app.selection=[app.mesh]
   assert.equal(app.mesh.node.name,'Cube')
   near(app.mesh.node.position,vec(0,.4,0))
   assert.ok(step(true).group.visible)
@@ -366,7 +367,36 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   assert.ok(app.mesh.pairs.every(i=>i>=0))
   assert.equal(settings.constraint,'X')
   click(0,.238)
-  click(0,.238)
+  click(0,.123) // Symmetrize
+  right.targetRaySpace.setPosition(0,.353,.125)
+  step()
+  assert.equal(app.symmetrizePreview.label,'+X to -X')
+  right.targetRaySpace.setPosition(.1,.295,.125)
+  step()
+  assert.equal(app.symmetrizePreview.label,'-X to +X')
+  frame.session.inputSources=[right]
+  step()
+  assert.equal(app.symmetrizePreview,null)
+  frame.session.inputSources=sources
+  step()
+  step()
+  assert.equal(app.symmetrizePreview.label,'-X to +X')
+  click(0,.238) // Back
+  assert.equal(app.symmetrizePreview,null)
+  assert.equal(history.past.length,1)
+  click(0,.123)
+  click(.1,.18) // +Y to -Y
+  assert.equal(app.symmetrizePreview,null)
+  assert.equal(app.mesh.symmetry,'Y')
+  assert.equal(app.mesh.triangles.length,28)
+  assert.equal(history.past.length,2)
+  assert.ok(step(true).group.visible)
+  assert.ok(step().group.visible)
+  history.apply()
+  assert.equal(app.mesh.symmetry,'X')
+  left.gripSpace.identity()
+  step()
+  up()
   click(-.09,.31)
   assert.ok(panel.object.visible)
   step()
@@ -706,7 +736,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
     assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus'])
     if(any) assert.deepEqual(labels(sub('Object')),['Duplicate','Delete',...multi?['Group']:single?[]:['Ungroup']])
     if(single){
-      assert.deepEqual(labels(sub('Mesh')),['Symmetry'])
+      assert.deepEqual(labels(sub('Mesh')),['Symmetry','Symmetrize'])
       assert.deepEqual(labels(sub('Mesh')[0].children),['Off','X','Y','Z'])
     }
     const transform=sub('Transform')

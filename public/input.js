@@ -1,3 +1,4 @@
+import {hasSurface,symmetrize} from './symmetrize.js'
 import {PanelManager} from './panels.js'
 import {SelectionBox} from './selection.js'
 import * as T from './three/three.module.min.js'
@@ -10,6 +11,10 @@ import {query,meshAt} from './edit.js'
 import {workspace,settings,limits,manipulate} from './view.js'
 import {setSymmetry,symmetryModes,constraints} from './precision.js'
 
+const directions=['X','Y','Z'].flatMap(axis=>[1,-1].map(sign=>{
+  const from=(sign>0?'+':'-')+axis,to=(sign>0?'-':'+')+axis
+  return {label:from+' to '+to,action:'symmetrize'+from,axis,sign}
+}))
 const options=(group,values)=>values.map(value=>({label:value,group,value}))
 export const radialItems=[
   {label:'Add',children:Object.keys(primitives).map(label=>({label,action:label}))},
@@ -20,7 +25,8 @@ export const radialItems=[
     {label:'Ungroup',action:'ungroup',groupOnly:true}
   ]},
   {label:'Mesh',single:true,children:[
-    {label:'Symmetry',children:options('symmetry',symmetryModes)}
+    {label:'Symmetry',children:options('symmetry',symmetryModes)},
+    {label:'Symmetrize',single:true,children:directions}
   ]},
   {label:'Transform',children:[
     {label:'Constraint',children:[...options('constraint',constraints),{label:'Pin',action:'pinConstraint'}]},
@@ -39,6 +45,7 @@ export const radialItems=[
 ]
 
 export function available(app,item){
+  if(item.sign) return app.selection?.length===1 && !app.mesh.isGroup && hasSurface(app.mesh,item.axis,item.sign)
   if(item.action==='pinConstraint') return !app.panels?.opened.has('constraint')
   const multiple=app.selection?.length>1
   if(item.multiple) return multiple
@@ -90,7 +97,7 @@ export function controls(app,xr){
     selected:item=>getOption('constraint')===item.value,
     activate:item=>onOption('constraint',item.value)
   }
-  let hoveredAxis=null,previewSelection=null
+  let direction=null,hoveredAxis=null,previewSelection=null
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
     if(app.history.alignment){
       if(id==='exit') finishAlignment(false)
@@ -102,7 +109,11 @@ export function controls(app,xr){
       try{
         if(id==='pinConstraint') panels.open(constraintPanel,viewer,left.gripPose??left.rayPose)
         else if(id==='reset') app.reset()
-        else if(id.startsWith('align')){
+        else if(id.startsWith('symmetrize')){
+          const item=directions.find(d=>d.action===id)
+          if(app.selection===previewSelection && app.selection.length===1 && app.mesh?.node.parent)
+            symmetrize(app.history,app.mesh,item.axis,item.sign)
+        }else if(id.startsWith('align')){
           const axis=id.at(-1)
           app.history.alignment=new Alignment(app.selection,axis,workspace)
           radial.setItems(['Min','Center','Max'].map((label,action)=>({label,action})),{
@@ -120,8 +131,10 @@ export function controls(app,xr){
     }
   },{
     onHover:item=>{
+      direction=item?.sign?item:null
+      app.symmetrizePreview=null
       hoveredAxis=item?.alignAxis??null
-      previewSelection=hoveredAxis?app.selection:null
+      previewSelection=hoveredAxis||direction?app.selection:null
       if(!hoveredAxis) app.previewAxis=null
     },
     available:item=>available(app,item),
@@ -255,6 +268,9 @@ export function controls(app,xr){
     const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed&&!panels.active)
     // The menu remains usable with a frozen palm pose, but spatial
     // feedback requires live tracking and the original reference.
+    app.symmetrizePreview=direction && modal && left.gripPose && right.rayPose &&
+      app.selection===previewSelection && app.selection.length===1 && app.mesh?.node.parent &&
+      !app.mesh.isGroup ? direction:null
     if(hoveredAxis){
       app.previewAxis=modal && left.gripPose && right.rayPose && !history.alignment &&
         app.selection===previewSelection && app.selection.length>1 && app.mesh?.node.parent

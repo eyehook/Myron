@@ -6,13 +6,14 @@ const edge=(a,b)=>a<b?a+'|'+b:b+'|'+a
 
 // An editable part can span multiple glTF primitives in one local frame.
 export class MeshData {
-  constructor(parts,node=parts[0],logicalIds=null,source=null){
+  constructor(parts,node=parts[0],logicalIds=null,source=null,rebuild=false){
     this.node=node
     this.symmetry='Off'
     this.pairs=null
     this.revision=0
     this.parts=parts
     this.frame=parts[0]
+    this.nextLogicalId=source?.nextLogicalId??0
     this.vertices=[]
     this.triangles=[]
     this.edges=new Map()
@@ -25,20 +26,22 @@ export class MeshData {
       if(!logicalIds) mesh.geometry=mesh.geometry.clone()
       const g=mesh.geometry
       const pos=g.attributes.position
-      const positions=[]
-      for(let i=0;i<pos.count;i++) positions.push(...vec().fromBufferAttribute(pos,i).toArray())
-      g.setAttribute('position',new Float32BufferAttribute(positions,3))
+      if(!rebuild){
+        const positions=[]
+        for(let i=0;i<pos.count;i++) positions.push(...vec().fromBufferAttribute(pos,i).toArray())
+        g.setAttribute('position',new Float32BufferAttribute(positions,3))
+      }
       if(!g.index) g.setIndex(Array.from({length:pos.count},(_,i)=>i))
       if(!g.attributes.normal) g.computeVertexNormals()
       const normals=[], base=slots.length
       for(let i=0;i<pos.count;i++){
         const n=vec().fromBufferAttribute(g.attributes.normal,i)
-        normals.push(...n.toArray())
+        if(!rebuild) normals.push(...n.toArray())
         const p=vec().fromBufferAttribute(pos,i)
         slots.push({g,i,p,n,key:logicalIds?null:key(p),parent:base+i})
       }
-      g.setAttribute('normal',new Float32BufferAttribute(normals,3))
-      if(g.attributes.tangent && g.attributes.uv) g.setAttribute('tangent',new BufferAttribute(new Float32Array(pos.count*4),4))
+      if(!rebuild) g.setAttribute('normal',new Float32BufferAttribute(normals,3))
+      if(!rebuild && g.attributes.tangent && g.attributes.uv) g.setAttribute('tangent',new BufferAttribute(new Float32Array(pos.count*4),4))
       for(let i=0;i<g.index.count;i+=3){
         const f=[0,1,2].map(j=>base+g.index.getX(i+j))
         faces.push(f)
@@ -73,7 +76,9 @@ export class MeshData {
       if(!s.used) continue
       const id=logicalIds?logicalIds[i]:root(i)
       if(!groups.has(id)){
-        const v={id:this.vertices.length,p:s.p.clone(),slots:[],fans:[],faces:new Set(),neighbors:new Set()}
+        // id indexes dense buffers for this topology. logicalId survives replacements.
+        const logicalId=rebuild?id.logicalId:this.nextLogicalId++
+        const v={id:this.vertices.length,logicalId,p:rebuild?id.p.clone():s.p.clone(),slots:[],fans:[],faces:new Set(),neighbors:new Set()}
         groups.set(id,v)
         this.vertices.push(v)
       }
@@ -100,14 +105,14 @@ export class MeshData {
         this.edges.get(k).push(t)
       })
     }
-    this.sync(this.vertices,true)
+    this.sync(this.vertices,true,!rebuild)
   }
   // IDs are local array indices. Copy the graph by correspondence, including
   // coincident but separate vertices and smoothing fans with equal normals.
   copyTopology(source){
     const buffers=new Map(source.parts.map((p,i)=>[p.geometry,this.parts[i].geometry]))
     this.vertices=source.vertices.map(v=>({
-      id:v.id,p:v.p.clone(),neighbors:new Set(),faces:new Set(),slots:[],fans:[]
+      id:v.id,logicalId:v.logicalId,p:v.p.clone(),neighbors:new Set(),faces:new Set(),slots:[],fans:[]
     }))
     const vertex=v=>this.vertices[v.id]
     const faces=new Map()

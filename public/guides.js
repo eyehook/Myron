@@ -1,3 +1,4 @@
+import {planeTolerance} from './symmetrize.js'
 import {localBounds,modelBounds} from './bounds.js'
 import * as T from './three/three.module.min.js'
 
@@ -37,6 +38,40 @@ export function guides(workspace){
   ]),new T.LineBasicMaterial({...overlay,depthTest:false,opacity:style.outlineOpacity}))
   outline.renderOrder=2
   symmetry.add(outline)
+  // Borrow render buffers under the editor guide, outside the GLB scene.
+  const highlight=new T.ShaderMaterial({...overlay,side:T.DoubleSide,
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,
+    uniforms:{direction:{value:new T.Vector3()},tint:{value:new T.Color()},epsilon:{value:planeTolerance}},
+    vertexShader:`uniform vec3 direction;
+      uniform float epsilon;
+      varying float distanceToPlane;
+      void main(){
+        float d=dot(position,direction);
+        distanceToPlane=abs(d)<=epsilon?0.0:d;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      }`,
+    fragmentShader:`uniform vec3 tint;
+      varying float distanceToPlane;
+      void main(){
+        if(distanceToPlane<0.0) discard;
+        gl_FragColor=vec4(tint,0.62);
+        #include <colorspace_fragment>
+      }`})
+  highlight.forceSinglePass=true
+  const surfaces=new T.Group()
+  let shown=null
+  function showSource(mesh,option){
+    if(shown===option && (!option || mesh===lastMesh && mesh.revision===lastVersion)) return
+    shown=option
+    surfaces.clear()
+    surfaces.removeFromParent()
+    if(!option) return
+    highlight.uniforms.direction.value.copy(unit[option.axis]).multiplyScalar(option.sign)
+    highlight.uniforms.tint.value.setHex(style.colors[option.axis])
+    for(const part of mesh.parts) if(part.geometry.index.count)
+      surfaces.add(new T.Mesh(part.geometry,highlight))
+    local.add(surfaces)
+  }
   const fill=plane(movement,style.planeOpacity,2)
   fill.material.color.setHex(style.fill)
   const arrows=axes.map(axis=>{
@@ -146,7 +181,11 @@ export function guides(workspace){
     }
   }
   let lastSelection
-  function update(mesh,mode,alignment=null,gesture=null,preview=null){
+  function update(mesh,mode,alignment=null,gesture=null,preview=null,source=null){
+    if(!mesh || Array.isArray(mesh) || alignment || gesture) source=null
+    showSource(mesh,source)
+    if(source) mode='Free'
+    const axis=source?.axis??mesh?.symmetry
     volume.visible=!!gesture?.dragging
     if(volume.visible){
       if(!volume.parent) workspace.add(volume)
@@ -165,27 +204,27 @@ export function guides(workspace){
     if(alignment) mode='Free'
     if(Array.isArray(mesh)) return boxes(mesh,mode,preview)
     if(count) boxes(null,mode)
-    root.visible=!!mesh && (mesh.symmetry!=='Off'||mode!=='Free')
+    root.visible=!!mesh && (axis!=='Off'||mode!=='Free')
     if(!root.visible){lastMesh=null;return}
     // Compose local matrices instead of decomposing matrixWorld. This keeps
     // parent shear intact and excludes presentation-only workspace motion.
     matrix.identity()
     for(let node=mesh.frame;node && node!==workspace;node=node.parent) matrix.premultiply(node.matrix)
-    if(mesh===lastMesh && mesh.revision===lastVersion && lastSymmetry===mesh.symmetry &&
+    if(mesh===lastMesh && mesh.revision===lastVersion && lastSymmetry===axis &&
        lastMode===mode && matrix.equals(local.matrix)) return
     lastMesh=mesh
     lastVersion=mesh.revision
-    lastSymmetry=mesh.symmetry
+    lastSymmetry=axis
     lastMode=mode
     local.matrix.copy(matrix)
     local.matrixWorldNeedsUpdate=true
     localBounds(mesh,bounds)
-    local.visible=mesh.symmetry!=='Off'
+    local.visible=axis!=='Off'
     if(local.visible){
       const {min,max}=bounds
       size.set(Math.max(-min.x,max.x),Math.max(-min.y,max.y),Math.max(-min.z,max.z)).multiplyScalar(style.padding)
-      fitPlane(symmetry,mesh.symmetry,size)
-      symmetry.material.color.setHex(style.colors[mesh.symmetry])
+      fitPlane(symmetry,axis,size)
+      symmetry.material.color.setHex(style.colors[axis])
       outline.material.color.copy(symmetry.material.color)
     }
     bounds.applyMatrix4(matrix)
@@ -213,6 +252,7 @@ export function guides(workspace){
   }
   function dispose(){
     lastMesh=null
+    highlight.dispose()
     root.removeFromParent()
     for(const sheet of planes) sheet?.material.dispose()
     volume.removeFromParent()

@@ -342,7 +342,9 @@ export class History {
   discardFuture(){
     if(!this.future.length) return
     const resources=new Set()
-    for(const entry of this.future) for(const op of entry.ops??[entry]) if(op.created){
+    for(const entry of this.future) for(const op of entry.ops??[entry]){
+      for(const g of op.afterGeometry??[]) resources.add(g)
+      if(!op.created) continue
       for(const part of op.created.parts) collectResources(part,resources,false)
     }
     this.future.length=0
@@ -352,6 +354,8 @@ export class History {
     const resources=new Set()
     scene.traverse(part=>collectResources(part,resources,true))
     for(const stack of [this.past,this.future]) for(const entry of stack) for(const op of entry.ops??[entry]){
+      for(const g of op.beforeGeometry??[]) resources.add(g)
+      for(const g of op.afterGeometry??[]) resources.add(g)
       const mesh=op.created||op.deleted
       if(mesh) for(const part of mesh.parts) collectResources(part,resources,true)
     }

@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 14 is **v0.7.24**. All 125 automated tests passed. Chrome rendered the Constraint panel with the selected checkmark and separate hover outline. Quest USB forwarding and the localhost build were verified. The user confirmed the floating panel works well.
+Milestone 15 is **v0.7.25**. All 138 automated tests passed. Desktop Chrome pixel samples verified that the hover shader highlights only the retained portion of a crossing triangle and clears on exit. Five local GLBs passed 281 available directional operations and an in-memory export/reload check. Quest 3 interaction, visual comfort and performance remain unverified for this milestone.
 
 | Milestone | Delivered |
 | --- | --- |
@@ -22,6 +22,7 @@ Milestone 14 is **v0.7.24**. All 125 automated tests passed. Chrome rendered the
 | 12 | Atomic nested groups, hierarchy history and GLB export |
 | 13 | Radial menu reorganization and shared View controls |
 | 14 | Floating Constraint panel, physical placement and independent hand routing |
+| 15 | Directional Symmetrize, clipped hover preview, exact partners and reusable topology history |
 
 ## Interaction decisions to preserve
 
@@ -31,7 +32,7 @@ Milestone 14 is **v0.7.24**. All 125 automated tests passed. Chrome rendered the
 - Drag from empty space with either trigger. Capture A at press for additive selection. The physical threshold is in selection.js (boxSelection.threshold). Cache model-axis bounds once the drag starts. Rank the nearest new center last and use scene order for ties. Restore the original order on tracking loss. Keep the blue volume outside the model and tune its faces and edges in guideStyle. Alignment retains its own input routing.
 - Grips manipulate the selection around combined model bounds. Transform only the highest selected nodes. Reject unsafe turns collectively. A restores the original arrangement while retaining translation and scale. Duplicate makes siblings in selection order. Delete runs deepest first. Apply preserves selected child resets through compensation nodes. Keep one history entry per command or grip. With no selection they manipulate the workspace. Keep viewing changes out of undo history and exports.
 - B clears selection outside menus and grabs. Hovering over an Align axis shows one translucent plane through the yellow box center. Transform → Align → X/Y/Z centers the white boxes on the yellow reference. Grip one white box to choose among three matching coordinates or use the palm menu for all. Grip empty space or use both grips to inspect the workspace. Keep workspace ownership until both grips release and refresh the inverse workspace transform on the next individual grab. Exit retains selection. B or an unmodified empty trigger commits and clears. Keep one history entry. Alignment planes use guideStyle.alignmentOpacity and alignmentPadding.
-- The ordinary root order is Add, Object, Mesh, Transform, Snap, View, Settings. Mesh contains Symmetry. Transform contains Constraint, Align, Apply Transforms and Clear Transforms. View toggles Grid, Wireframe and Vertex Handles through the existing Settings controls. Reset Workspace uses app.reset and dismisses the ring. Keep the alignment context menu separate.
+- The ordinary root order is Add, Object, Mesh, Transform, Snap, View, Settings. Mesh contains Symmetry and Symmetrize. The first sign indicates the retained half. Hover uses borrowed buffers under the guide root. Commit dismisses the ring and installs exact pairs. Keep dense vertex indices local to each topology and preserve logicalId across replacements. Transform contains Constraint, Align, Apply Transforms and Clear Transforms. View toggles Grid, Wireframe and Vertex Handles through the existing Settings controls. Reset Workspace uses app.reset and dismisses the ring. Keep the alignment context menu separate.
 - Transform → Constraint → Pin opens the stationary panel. The cone tip coincides with the selection point. Keep panel and world gestures with the initiating hand through release. Sample panel ownership before A. The other hand can model using its captured constraint. Disable constraint options during alignment and box selection. Radial and Settings remain globally modal. Reopening restores the cached placement.
 - Open Settings from the ring and use Close Settings to return. Left palm up opens the radial menu. The wider closing angle prevents accidental dismissal.
 - One grip translates and rotates around the captured box center. A restores the first grip orientation and suppresses wrist rotation for either hand. Both grips scale, including while A is held. Keep one history entry until both grips release. Angular Snap defaults to 15°. Free snap chooses the nearest compound XYZ model-grid quaternion from the current wrist pose and phase baseline. Skip XY rows using the continuous Z dot bound. Keep snap.test.js as the exhaustive reference. Never accumulate previous snaps. A Y turn followed by an X turn must retain both, within one grip or across grips. Constrained snap rounds relative twist. Unsafe parent-local turns are rejected.
@@ -50,6 +51,7 @@ All browser modules below live in [public/](public/).
 | groups.js, bounds.js | Recorded hierarchy changes, group-local and model-axis bounds |
 | alignment.js | Cached model bounds, alignment choices and nested translation compensation |
 | selection.js, mesh.js, edit.js | Logical vertices, render buffers, grabs and shared undo/redo |
+| symmetrize.js, topology.js | Local clipping, seam-aware reflection, validation, topology swaps and replay |
 | view.js, guides.js, precision.js | Workspace, grid, markers, visual guides, symmetry and constraints |
 | primitives.js, objects.js | Geometry generation and object operations |
 | files.js, root-level server.js | Browser GLB handling and local file transfer |

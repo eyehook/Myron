@@ -66,7 +66,8 @@ const app={scene,selection:[],history:new History(),
       return
     }
     const mesh=this.selection.length===1 && !this.mesh.isGroup?this.mesh:null
-    if(this.markerMesh!==mesh){
+    if(this.markerMesh!==mesh || this.markerVertices!==mesh?.vertices){
+      this.markerVertices=mesh?.vertices
       this.dots?.dispose()
       this.markerMesh=mesh
       this.dots=mesh?markers(scene,mesh):null
@@ -124,7 +125,7 @@ renderer.setAnimationLoop((now,frame)=>{
   last=now
   workspace.updateMatrixWorld()
   const {box,alignment}=app.history
-  precisionGuides.update(box || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis)
+  precisionGuides.update(box || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis,app.symmetrizePreview)
   app.drawMarkers(hands)
   renderer.render(scene,camera)
 })

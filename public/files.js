@@ -65,6 +65,8 @@ export function encode(scene){
     return materials.get(m)
   }
   root.traverse(o=>{
+    // A discarded material primitive can still be a transform parent.
+    if(o.isMesh && !o.geometry.index?.count && !o.geometry.attributes.position.count) o.isMesh=false
     if(o.isMesh) o.material=Array.isArray(o.material)?o.material.map(solid):solid(o.material)
   })
   return new GLTFExporter().parseAsync(root,{binary:true,onlyVisible:false})
