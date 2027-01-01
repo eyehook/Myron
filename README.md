@@ -15,18 +15,32 @@ For a Mac preview use `node server.js` and open the same URL. The desktop page s
 
 | Input | Action |
 | --- | --- |
-| Either trigger | Grab available vertices, select a mesh at the sphere center or drag from empty space to box-select. Click empty space to deselect. Release to commit an edit. |
-| A + either trigger | Toggle the object under the sphere center. Drag from empty space to add objects. |
+| Either trigger | In Vertex Select with one editable mesh, paint or box-select vertices. Otherwise grab available vertices, select a mesh at the sphere center or drag from empty space to box-select. Click empty space to deselect. Release to commit an edit. |
+| A + either trigger | Add to a vertex selection in Vertex Select with one editable mesh. Otherwise toggle the object under the sphere center. Drag from empty space to add objects. |
 | Either grip | Translate and rotate the selection. With no selection, move and rotate the workspace. |
 | Both grips | Scale the selection uniformly. With no selection, move, rotate and scale the workspace. |
 | Each thumbstick up/down | Increase or decrease that hand's physical radius. |
 | Right A | Restore the initial grip orientation and hold for translation only with either hand. Both grips still scale. |
-| Right B | Deselect all. During alignment, commit first. Menus and active grabs ignore B. |
+| Right B | Clear selected vertices first. A fresh press with no selected vertices deselects objects. During alignment, commit first. Menus and active grabs ignore B. |
 | Left X / Y | Undo / redo across meshes. Disabled during grabs. |
+
+### Tools and vertex selection
+
+Both hands start with **Vertex Transform**. Open **Tools → Vertex Select** to add a green ring to each sphere. You can equip the tool before choosing a mesh. With one individual mesh selected, either trigger now selects only that mesh’s vertices, even over another object. Groups, multiple objects and empty object selections keep the usual object controls.
+
+- **Paint** by pressing the trigger over vertices and moving the sphere. Every vertex you touch stays selected. Losing tracking ends the stroke with those vertices selected.
+- **Box-select** by pressing away from vertices and dragging more than 8 mm. The box selects through surfaces along model axes. Shrink it to drop vertices. Losing tracking restores the selection from before the drag.
+- **Add** by holding A at the start of either gesture. Without A each new gesture replaces the previous selection. An empty click clears the vertices and keeps the mesh. An empty A-click keeps both.
+- **Transform** by switching to Vertex Transform and grabbing any selected vertex. Green handles show the selection. Yellow marks direct targets, orange shows other selected targets and blue-violet marks mirrored partners. Unselected vertices in a mixed sphere stay put. Grab unselected vertices alone to edit them independently.
+- **Clear** with B. Release and press B again to deselect the mesh. Changing tools, moving the object and undoing ordinary edits preserve selection. Leaving the individual mesh or changing its topology clears selection, including when replaying Symmetrize.
+
+Symmetry includes paired vertices in both paint and box selections. Changing axes adds new partners and keeps earlier selections. Disabling symmetry leaves all selected vertices in place. Only one hand can paint or draw a selection box at a time. Selecting and switching tools leave undo and redo untouched.
+
+### Object selection and direct editing
 
 Hold **A** and press either trigger once per object. The newest addition becomes active. Removing it promotes the previous addition. Release A to keep the selection. With multiple objects selected, white wire boxes mark the selection and yellow marks the active object. Vertex handles and symmetry planes return when one individual mesh remains. An unmodified trigger replaces a multiple selection with the targeted mesh or clears it on a miss. A held trigger never repeats.
 
-With exactly one mesh selected and A released, the trigger checks its vertices first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
+With Vertex Transform, exactly one mesh selected and A released, the trigger checks its vertices first. At one distinct position it grabs only the lowest available vertex ID. Move it away to separate coincident vertices. At multiple positions it grabs every available vertex in the sphere, including coincident ones. The mode and membership stay fixed until release. Selection compares positions to the first available vertex within a tolerance of 1e-7 mesh-local units (the optional tolerance in public/edit.js query). Snapping never joins IDs. Reimporting a GLB still uses the seam rules below.
 
 With no available vertices, press inside a mesh’s local bounding box to activate it. The sphere center must be inside, even for thin or flat meshes. A box can include empty space between material primitives. Overlaps favor the nearest box center in world space, then the first mesh in menu order. An empty click without A clears the selection on release and sets the Mesh slider to **None**. Activation updates the menu and markers without adding history. Release and press again to edit. Neither hand can switch meshes during a grab.
 
@@ -49,20 +63,21 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
 - **Mesh → Symmetrize** rebuilds one selected mesh. Hover over a direction to see which half survives. For example, **+X to -X** keeps the highlighted positive X side and replaces negative X with its reflection. The plane crosses the local origin. Directions with no usable surface are hidden. Press the trigger to commit, close the ring and enable mirrored editing. Undo restores the previous mesh and symmetry setting in one step.
 - **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
+- **Tools** selects Vertex Transform or Vertex Select for both hands. Pin opens the floating palette.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
 - **View** toggles Grid, Wireframe and Vertex Handles without closing the menu. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
 - **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
 
-Creation, Object commands, transform commands and Settings dismiss the ring. Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
+Creation, Object commands, transform commands and Settings dismiss the ring. Tool, Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
 
 To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
-### Floating Constraint panel
+### Floating Tools and Constraint panels
 
-Choose **Transform → Constraint → Pin**. Lower your palm after the menu closes. The panel opens slightly to your right and stays in physical space as you move your head or change the workspace. If you close and pin it again, it returns to its last placement for this application session.
+Choose **Tools → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. Both panels can stay open at once. Each stays in physical space as you move around or change the workspace. Closing and pinning a panel again restores its last placement in this session.
 
-- Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same constraint.
-- Grip the title bar to reposition and rotate the panel. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
+- Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same setting. Tool changes wait until active gestures finish.
+- Grip anywhere on the panel, including buttons, edges or the solid back, to move and rotate it. Only the front accepts trigger clicks. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
 - A hand inside the panel cannot select, resize its sphere or issue modeling shortcuts. The other hand can continue working. A grab keeps the constraint captured at its start. A gesture that crosses the panel boundary stays with its original owner until release.
 - The radial and Settings menus take priority. During alignment or a box selection, constraint choices are unavailable. Panel placement and closing remain independent of the model. Neither affects undo history or GLB export.
 
@@ -134,7 +149,7 @@ The application loads its modules locally. Once loaded, the editor and samples r
 
 ## Reusing floating panels
 
-`public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Constraint layout and resolves both hands before reading the global modifier.
+`public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Tools and Constraint layouts and resolves both hands before reading the global modifier.
 
 The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. A single cached instance per identity preserves closed placements. Session end detaches the panels and page teardown disposes their resources.
 

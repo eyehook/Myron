@@ -50,6 +50,7 @@ export function replaceTopology(history,mesh,data){
   if(history.locked || data.parts.length!==mesh.parts.length) throw Error('Cannot replace mesh topology')
   const before=capture(mesh),after=capture(data)
   function install({graph,geometry,buffers},restore){
+    mesh.selectedVertices.clear()
     Object.assign(mesh,graph)
     if(restore) for(const [attribute,values] of buffers){
       attribute.array.set(values)

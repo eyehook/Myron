@@ -1,3 +1,4 @@
+import {includeVertex} from './precision.js'
 import {modelBounds} from './bounds.js'
 import {Box3,Matrix4,Vector3} from './three/three.module.min.js'
 
@@ -12,9 +13,11 @@ export function select(current,target,toggle){
 export const boxSelection={threshold:.008}
 
 export class SelectionBox {
-  constructor(hand,selection,additive,workspace){
+  constructor(hand,selection,additive,workspace,mesh=null){
+    this.mesh=mesh
+    this.vertices=mesh?.vertices
     this.hand=hand
-    this.original=selection.slice()
+    this.original=mesh?new Set(mesh.selectedVertices):selection.slice()
     this.additive=additive
     this.origin=hand.position.clone()
     this.inverse=workspace.matrixWorld.clone().invert()
@@ -27,6 +30,13 @@ export class SelectionBox {
   // Nothing can move while the trigger owns input. Defer the scan so
   // ordinary empty clicks don't pay for a second pass over all meshes.
   cache(meshes,workspace){
+    if(this.mesh){
+      const frame=new Matrix4()
+      for(let node=this.mesh.frame;node && node!==workspace;node=node.parent) frame.premultiply(node.matrix)
+      this.lastPoint=new Vector3(Infinity,Infinity,Infinity)
+      this.points=this.mesh.vertices.map(v=>v.p.clone().applyMatrix4(frame))
+      return
+    }
     this.candidates=[]
     const matrix=new Matrix4(),keep=this.additive?new Set(this.original):null
     for(const mesh of meshes){
@@ -44,9 +54,29 @@ export class SelectionBox {
       this.dragging=true
       this.cache(app.model.meshes,workspace)
     }
+    if(this.mesh){
+      if(this.lastPoint.equals(hand.point)) return
+      this.lastPoint.copy(hand.point)
+    }
     tip.copy(hand.point).applyMatrix4(this.inverse)
     bounds.min.copy(first).min(tip)
     bounds.max.copy(first).max(tip)
+    if(this.mesh){
+      const {mesh,original,points}=this
+      const selected=mesh.selectedVertices
+      // Evaluate each pair once, including when only the higher ID is inside.
+      for(const v of mesh.vertices){
+        const mate=mesh.pairs?.[v.id]
+        if(mate>=0 && mate<v.id) continue
+        if(bounds.containsPoint(points[v.id]) || (mate>v.id && bounds.containsPoint(points[mate]))){
+          includeVertex(mesh,v)
+        }else{
+          if(!this.additive || !original.has(v)) selected.delete(v)
+          if(mate>v.id && (!this.additive || !original.has(mesh.vertices[mate]))) selected.delete(mesh.vertices[mate])
+        }
+      }
+      return
+    }
     next.length=0
     if(this.additive) for(const mesh of this.original) next.push(mesh)
     let best=-1,distance=Infinity

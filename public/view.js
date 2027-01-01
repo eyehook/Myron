@@ -1,6 +1,7 @@
 import * as T from './three/three.module.min.js'
 export const steps=[.01,.025,.05,.1,.25,.5,1]
-export const settings={constraint:'Free',angular:15,step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,left:35,right:35}
+export const tools={transform:'Vertex Transform',select:'Vertex Select'}
+export const settings={tool:tools.transform,constraint:'Free',angular:15,step:.1,extent:2,opacity:.35,major:5,grid:true,XY:false,XZ:true,YZ:false,snap:false,markers:true,size:4,wire:false,left:35,right:35}
 export const limits=[5,200]
 export const workspace=new T.Group(),grid=new T.Group()
 workspace.add(grid)
@@ -99,10 +100,12 @@ export function markers(scene,mesh){
       const r=size/1000
       matrix.makeScale(r,r,r)
       const left=hands[0].inside,right=hands[1].inside
+      const collection=hands.some(h=>h.collection && h.inside.size)
       for(const v of mesh.vertices){
         const mirrorLeft=hands[0].mirrored?.has(v),mirrorRight=hands[1].mirrored?.has(v)
         const direct=(left.has(v)&&!mirrorLeft)||(right.has(v)&&!mirrorRight)
-        const state=v.owner?(v.mirrored?0xd98aff:0xff526b):direct?0xffdc51:(mirrorLeft||mirrorRight)?0x8495ff:0x68f6ff
+        const state=v.owner?(v.mirrored?0xd98aff:0xff526b):direct?0xffdc51:(mirrorLeft||mirrorRight)?0x8495ff:
+          mesh.selectedVertices.has(v)?(collection?0xffab46:0x49ff88):0x68f6ff
         if(!initialized||state!==v.color){
           dots.setColorAt(v.id,color.setHex(state))
           colors=true

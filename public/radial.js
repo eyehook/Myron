@@ -14,8 +14,8 @@ const overlay={transparent:true,depthTest:false,depthWrite:false}
 function labelMaterial(text,toggle,radio){
   const canvas=document.createElement('canvas')
   canvas.width=512
-  const lines=toggle===undefined && text.length>12 && text.includes(' ')?text.split(/ (.*)/,2):[text]
-  canvas.height=toggle===undefined && lines.length===1?128:256
+  const lines=(toggle===undefined || radio) && text.length>12 && text.includes(' ')?text.split(/ (.*)/,2):[text]
+  canvas.height=128*(lines.length+Number(toggle!==undefined))
   const ctx=canvas.getContext('2d')
   ctx.font='bold 82px sans-serif'
   ctx.textAlign='center'
@@ -30,8 +30,9 @@ function labelMaterial(text,toggle,radio){
     ctx.fillText(line,256,y,486)
   })
   if(radio){
+    const y=canvas.height-69
     ctx.beginPath()
-    ctx.arc(256,187,52,0,Math.PI*2)
+    ctx.arc(256,y,52,0,Math.PI*2)
     ctx.fillStyle='#111c2a'
     ctx.fill()
     ctx.strokeStyle='white'
@@ -39,7 +40,7 @@ function labelMaterial(text,toggle,radio){
     ctx.stroke()
     if(toggle){
       ctx.beginPath()
-      ctx.arc(256,187,30,0,Math.PI*2)
+      ctx.arc(256,y,30,0,Math.PI*2)
       ctx.fillStyle='white'
       ctx.fill()
     }

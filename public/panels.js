@@ -4,7 +4,7 @@ import {theme} from './tactile/core.js'
 // Dimensions in physical metres. The face normal is local +Z.
 export const panelDefaults={
   width:.26,titleHeight:.047,rowHeight:.048,gap:.006,font:.018,
-  depth:.085,back:.014,hysteresis:.008,
+  depth:.085,thickness:.006,back:.045,edge:.005,hysteresis:.008,
   side:.29,drop:.19,distance:.48,handClearance:.18,
   pixelsPerMetre:2500
 }
@@ -34,11 +34,16 @@ export class FloatingPanel {
     const map=new T.CanvasTexture(canvas)
     map.colorSpace=T.SRGBColorSpace
     this.object=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map,toneMapped:false}))
+    const body=this.body=new T.Mesh(new T.BoxGeometry(width,height,c.thickness),
+      new T.MeshBasicMaterial({color:0x475762,toneMapped:false}))
+    body.position.z=-c.thickness/2-.0001
+    this.object.add(body)
     this.object.name=spec.title
     this.inverse=new T.Matrix4()
     this.relative=new T.Matrix4()
     this.scratch=new T.Matrix4()
     this.local=new T.Vector3()
+    this.localOrigin=new T.Vector3()
     this.mover=null
   }
   place(head,offHand){
@@ -65,12 +70,13 @@ export class FloatingPanel {
   distance(point,retained){
     const p=this.local.copy(point).applyMatrix4(this.inverse)
     const {width,depth,back,hysteresis}=this.config
-    const pad=retained?hysteresis:0
-    return inside(p,width+2*pad,this.height+2*pad) && p.z>=-back-pad && p.z<=depth+pad?Math.abs(p.z):Infinity
+    const pad=retained?hysteresis:0,margin=pad+this.config.edge
+    return inside(p,width+2*margin,this.height+2*margin) && p.z>=-back-pad && p.z<=depth+pad?Math.abs(p.z):Infinity
   }
-  hit(point){
+  hit(point,origin){
     const p=this.local.copy(point).applyMatrix4(this.inverse)
-    if(!inside(p,this.config.width,this.height) || p.z>this.config.depth+this.config.hysteresis || p.z<-this.config.back-this.config.hysteresis) return null
+    if(!inside(p,this.config.width,this.height) || p.z>this.config.depth+this.config.hysteresis || p.z<0) return null
+    if(origin && this.localOrigin.copy(origin).applyMatrix4(this.inverse).z<0) return null
     for(const control of this.controls){
       if(Math.abs(p.x-control.x)<=control.w/2 && Math.abs(p.y-control.y)<=control.h/2) return control
     }
@@ -142,6 +148,8 @@ export class FloatingPanel {
   }
   dispose(){
     this.object.removeFromParent()
+    this.body.geometry.dispose()
+    this.body.material.dispose()
     this.object.geometry.dispose()
     this.object.material.map.dispose()
     this.object.material.dispose()
@@ -237,9 +245,11 @@ export class PanelManager {
         state={panel,held:false}
         this.owners.set(hand,state)
       }
-      state.hit=panel.hit(hand.point)
-      state.click=!state.held && hand.pressed && !hand.trigger
-      if(!panel.mover && !state.held && hand.squeezed && !hand.grip && state.hit===panel) panel.begin(hand)
+      state.hit=panel.hit(hand.point,hand.position)
+      state.click=!hand.squeezed && !state.held && hand.pressed && !hand.trigger
+      if(!panel.mover && !state.gripped && hand.squeezed && !hand.grip && panel.distance(hand.point,true)<Infinity)
+        panel.begin(hand)
+      state.gripped=hand.squeezed
       state.held=held
     }
     for(const hand of hands){

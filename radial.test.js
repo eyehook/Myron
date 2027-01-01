@@ -279,7 +279,7 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 })
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
-  assert.deepEqual(radialItems.map(i=>i.label),['Add','Object','Mesh','Transform','Snap','View','Settings'])
+  assert.deepEqual(radialItems.map(i=>i.label),['Add','Object','Mesh','Transform','Tools','Snap','View','Settings'])
   assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
@@ -311,17 +311,17 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   }
   const up=()=>left.gripSpace.makeRotationZ(Math.PI/2)
   up()
-  click(.1094,.2735) // Transform without selection
+  click(.1,.295) // Transform without selection
   click(0,.353) // Constraint
   click(.09,.31)
   assert.equal(settings.constraint,'X')
   click(0,.238)
   click(0,.238)
-  click(.0676,.145) // Snap
+  click(0,.123) // Snap
   assert.equal(settings.snap,true)
   assert.equal(step(true).group.visible,false)
   assert.equal(settings.snap,true)
-  click(-.0676,.145) // View
+  click(-.1,.18) // View
   for(const [id,x,y] of [['grid',0,.353],['wire',.115,.238],['markers',0,.123]]){
     const before=settings[id]
     click(x,y)
@@ -360,7 +360,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   left.gripSpace.identity()
   step()
   up()
-  click(.112,.2124) // Mesh
+  click(.115,.238) // Mesh
   click(0,.353) // Symmetry
   click(.115,.238)
   assert.equal(app.mesh.symmetry,'X')
@@ -397,7 +397,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   left.gripSpace.identity()
   step()
   up()
-  click(-.09,.31)
+  click(-.081,.319)
   assert.ok(panel.object.visible)
   step()
   buttons[5].pressed=true
@@ -430,7 +430,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   })
   menu.setItems(radialItems)
   step()
-  assert.equal(menu.count,5)
+  assert.equal(menu.count,6)
   click(1)
   assert.equal(menu.slots[0].item.label,'Constraint')
   click(0)
@@ -452,7 +452,7 @@ test('radial radio groups use host state, ignore repeats and filter by context',
   menu.close()
   selected=true
   step()
-  assert.equal(menu.count,7)
+  assert.equal(menu.count,8)
   click(1)
   assert.deepEqual(menu.slots.slice(0,2).map(s=>s.item.label),['Duplicate','Delete'])
   click(2)
@@ -537,7 +537,7 @@ test('XR Object and Transform actions dismiss and suppress menu and held trigger
     left.gripSpace.identity()
     step(false)
     left.gripSpace.makeRotationZ(Math.PI/2)
-    const root=2*Math.PI*category/7
+    const root=2*Math.PI*category/8
     right.targetRaySpace.setPosition(.115*Math.sin(root),.238+.115*Math.cos(root),.125)
     step(false)
     assert.ok(!step(true).group.visible)
@@ -695,7 +695,7 @@ test('XR Group and Ungroup dismiss, guard held triggers and keep the group atomi
     l.gripSpace.identity()
     step()
     l.gripSpace.makeRotationZ(Math.PI/2)
-    click(1,6)
+    click(1,7)
     click(i,n)
     assert.ok(step().group.visible)
     assert.ok(!app.history.locked)
@@ -732,7 +732,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
     const root=visible(radialItems)
     const sub=label=>root.find(item=>item.label===label).children
     const any=selection.length>0,multi=selection.length>1,single=any&&!multi&&!app.mesh.isGroup
-    assert.deepEqual(labels(root),['Add',...any?['Object']:[],...single?['Mesh']:[],'Transform','Snap','View','Settings'])
+    assert.deepEqual(labels(root),['Add',...any?['Object']:[],...single?['Mesh']:[],'Transform','Tools','Snap','View','Settings'])
     assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus'])
     if(any) assert.deepEqual(labels(sub('Object')),['Duplicate','Delete',...multi?['Group']:single?[]:['Ungroup']])
     if(single){
@@ -750,19 +750,19 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
   }
 })
 
-test('seven root buttons fit and all View indicators follow external changes',()=>{
+test('eight root buttons fit and all View indicators follow external changes',()=>{
   const values={grid:true,wire:false,markers:true,snap:false}
   const {menu,click,step}=fixture({available:item=>available({mesh:{}},item),
     getToggle:id=>values[id],onToggle:(id,value)=>{values[id]=value}})
   menu.setItems(radialItems)
   step()
-  assert.equal(menu.count,7)
+  assert.equal(menu.count,8)
   assert.equal(menu.radius,menu.config.ringRadius)
-  for(let i=0;i<7;i++){
+  for(let i=0;i<8;i++){
     const {position}=menu.slots[i].ball
-    assert.ok(position.distanceTo(menu.slots[(i+1)%7].ball.position)>2*menu.config.sphereRadius)
+    assert.ok(position.distanceTo(menu.slots[(i+1)%8].ball.position)>2*menu.config.sphereRadius)
   }
-  click(5)
+  click(6)
   for(const [index,id] of ['grid','wire','markers'].entries()){
     const slot=menu.slots[index]
     assert.equal(slot.label.material,values[id]?slot.on:slot.off)
@@ -774,5 +774,5 @@ test('seven root buttons fit and all View indicators follow external changes',()
     assert.equal(menu.stack.length,2)
   }
   click(4)
-  assert.equal(menu.count,7)
+  assert.equal(menu.count,8)
 })

@@ -255,3 +255,15 @@ test('simultaneous constrained and snapped grabs respect new centerline and pair
   assert.equal(h.past.length,3)
   exact(m)
 })
+
+test('topology installation clears persistent vertex selection on commit, undo and redo',async()=>{
+  const {meshes:[m]}=await load('Cube'),h=new History()
+  m.selectedVertices.add(m.vertices[0])
+  symmetrize(h,m,'X',1)
+  assert.equal(m.selectedVertices.size,0)
+  for(const redo of [false,true]){
+    m.selectedVertices.add(m.vertices[0])
+    h.apply(redo)
+    assert.equal(m.selectedVertices.size,0)
+  }
+})

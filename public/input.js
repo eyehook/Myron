@@ -8,9 +8,10 @@ import {RadialMenu} from './radial.js'
 import {primitives,addPrimitive} from './primitives.js'
 import {operate} from './objects.js'
 import {query,meshAt} from './edit.js'
-import {workspace,settings,limits,manipulate} from './view.js'
-import {setSymmetry,symmetryModes,constraints} from './precision.js'
+import {workspace,settings,tools,limits,manipulate} from './view.js'
+import {includeVertex,setSymmetry,symmetryModes,constraints} from './precision.js'
 
+const toolOptions=Object.values(tools)
 const directions=['X','Y','Z'].flatMap(axis=>[1,-1].map(sign=>{
   const from=(sign>0?'+':'-')+axis,to=(sign>0?'-':'+')+axis
   return {label:from+' to '+to,action:'symmetrize'+from,axis,sign}
@@ -34,6 +35,7 @@ export const radialItems=[
     {label:'Apply Transforms',action:'apply',meshesOnly:true},
     {label:'Clear Transforms',action:'clear',requiresMesh:true}
   ]},
+  {label:'Tools',children:[...options('tool',toolOptions),{label:'Pin',action:'pinTools'}]},
   {label:'Snap',toggle:'snap'},
   {label:'View',children:[
     {label:'Grid',toggle:'grid'},
@@ -46,6 +48,7 @@ export const radialItems=[
 
 export function available(app,item){
   if(item.sign) return app.selection?.length===1 && !app.mesh.isGroup && hasSurface(app.mesh,item.axis,item.sign)
+  if(item.action==='pinTools') return !app.panels?.opened.has('tools')
   if(item.action==='pinConstraint') return !app.panels?.opened.has('constraint')
   const multiple=app.selection?.length>1
   if(item.multiple) return multiple
@@ -60,7 +63,10 @@ function controller(scene,side){
   const ball=new T.Mesh(new T.SphereGeometry(1,20,12),new T.MeshBasicMaterial({
     color:side==='left'?0x36dcef:0xffab62,transparent:true,opacity:.16,depthWrite:false}))
   const ring=new T.Mesh(new T.TorusGeometry(1,.012,4,48),new T.MeshBasicMaterial({color:ball.material.color}))
-  ball.add(ring)
+  const brush=new T.Mesh(new T.TorusGeometry(1,.025,5,48),new T.MeshBasicMaterial({color:0x65ff95}))
+  brush.rotation.y=Math.PI/2
+  brush.visible=false
+  ball.add(ring,brush)
   const beam=new T.Mesh(new T.CylinderGeometry(.001,.001,1,5),new T.MeshBasicMaterial({color:ball.material.color}))
   beam.rotation.x=Math.PI/2
   const tip=new T.Mesh(new T.SphereGeometry(.003,8,6),beam.material)
@@ -72,7 +78,7 @@ function controller(scene,side){
   group.add(ball,beam,tip,cone)
   scene.add(group)
   group.visible=false
-  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,beam,cone,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),mirrored:new Set(),direction:new T.Vector3(),radius:settings[side]}
+  return {ray:new T.Matrix4(),anchor:new T.Matrix4(),side,group,ball,brush,beam,cone,pose:new T.Matrix4(),position:new T.Vector3(),point:group.position,inside:new Set(),mirrored:new Set(),direction:new T.Vector3(),radius:settings[side]}
 }
 function validPose(pose){
   return pose && !pose.emulatedPosition && pose.transform.matrix.every(Number.isFinite)
@@ -82,10 +88,21 @@ export function controls(app,xr){
   const {panel,ui}=app.menu
   const panels=app.panels=new PanelManager(app.scene)
   function getOption(group){
+    if(group==='tool') return settings.tool
     return group==='symmetry'?app.mesh.symmetry:settings.constraint
   }
   function onOption(group,value){
-    if(group==='symmetry') setSymmetry(app.mesh,value)
+    if(group==='tool'){
+      if(app.history.locked || app.busy) return
+      settings.tool=value
+      panels.refresh()
+      for(const h of hands){
+        h.inside.clear()
+        h.mirrored.clear()
+        h.collection=false
+        if(!h.panelInput && (h.pressed || h.squeezed)) h.ready=false
+      }
+    }else if(group==='symmetry') setSymmetry(app.mesh,value)
     else settings.constraint=value
   }
   const choices=constraints.map(value=>({label:value,value,
@@ -97,6 +114,23 @@ export function controls(app,xr){
     selected:item=>getOption('constraint')===item.value,
     activate:item=>onOption('constraint',item.value)
   }
+  const toolsPanel={
+    id:'tools',title:'Tools',config:{side:-.29},
+    rows:toolOptions.map(value=>[{label:value,value}]),
+    enabled:()=>!app.history.locked && !app.busy,
+    selected:item=>settings.tool===item.value,
+    activate:item=>onOption('tool',item.value)
+  }
+  function pin(spec){
+    const fresh=!panels.cache.has(spec.id)
+    const panel=panels.open(spec,viewer,left.gripPose??left.rayPose)
+    // Hand clearance can put both palettes on the same side of the viewer.
+    if(fresh) for(const other of panels.opened.values()){
+      if(other===panel || other.object.position.distanceTo(panel.object.position)>.24) continue
+      panel.object.position.y=other.object.position.y+(panel.height+other.height)/2+.025
+      panel.sync()
+    }
+  }
   let direction=null,hoveredAxis=null,previewSelection=null
   const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
     if(app.history.alignment){
@@ -107,7 +141,8 @@ export function controls(app,xr){
       toggle()
     }else{
       try{
-        if(id==='pinConstraint') panels.open(constraintPanel,viewer,left.gripPose??left.rayPose)
+        if(id==='pinTools') pin(toolsPanel)
+        else if(id==='pinConstraint') pin(constraintPanel)
         else if(id==='reset') app.reset()
         else if(id.startsWith('symmetrize')){
           const item=directions.find(d=>d.action===id)
@@ -168,7 +203,12 @@ export function controls(app,xr){
     const {history}=app,box=history.box
     if(!box) return
     history.box=null
-    if(cancel){
+    if(box.mesh){
+      const selected=box.mesh.selectedVertices
+      if(cancel || (!box.dragging && !box.additive)) selected.clear()
+      if(cancel && app.mesh===box.mesh && app.selection.length===1 && box.vertices===box.mesh.vertices)
+        for(const v of box.original) selected.add(v)
+    }else if(cancel){
       const live=new Set(app.model.meshes)
       app.setSelection(box.original.filter(mesh=>live.has(mesh)))
     }else if(!box.dragging && !box.additive) app.activate(-1)
@@ -182,9 +222,13 @@ export function controls(app,xr){
     }
     radial.dismiss()
   }
-  app.cancelBox=()=>endBox(true)
+  app.cancelBox=()=>{
+    endBox(true)
+    if(app.history.stroke) clear(app.history.stroke.hand)
+  }
   function clear(h){
     panels.release(h)
+    if(app.history.stroke?.hand===h) app.history.stroke=null
     if(app.history.box?.hand===h) endBox(true)
     if(app.history.alignment?.grab?.hand===h) app.history.alignment.grab=null
     app.history.end(h)
@@ -264,6 +308,12 @@ export function controls(app,xr){
     // Resolve the modal state before either hand can issue an editor command.
     const wasOpen=radial.open
     const history=app.history
+    const gesture=history.stroke || history.box
+    if(gesture?.mesh && (gesture.mesh!==app.mesh || app.selection.length!==1 ||
+        gesture.mesh.vertices!==gesture.vertices || !gesture.mesh.node.parent)){
+      app.cancelBox()
+      gesture.mesh.selectedVertices.clear()
+    }
     const allowed=history.alignment?!viewing && !history.alignment.grab:!history.locked
     const modal=radial.update(head?viewer:null,bySide,!open&&!app.busy&&allowed&&!panels.active)
     // The menu remains usable with a frozen palm pose, but spatial
@@ -294,8 +344,9 @@ export function controls(app,xr){
     // Resolve both controllers before sampling the global A modifier.
     for(const h of hands){
       h.panelInput=false
+      h.collection=false
       h.cone.visible=false
-      h.worldGesture=!!(h.grab || h.grip || history.box?.hand===h || alignment?.grab?.hand===h)
+      h.worldGesture=!!(h.grab || h.grip || history.stroke?.hand===h || history.box?.hand===h || alignment?.grab?.hand===h)
     }
     if(panels.opened.size && !open && !app.busy) panels.update(hands)
     const modifier=right.ready && !right.panelInput && !!right.source?.gamepad.buttons[4]?.pressed
@@ -306,6 +357,7 @@ export function controls(app,xr){
       const low=!!buttons[4]?.pressed,high=!!buttons[5]?.pressed
       h.group.quaternion.setFromRotationMatrix(h.pose)
       h.group.visible=true
+      h.brush.visible=settings.tool===tools.select
       h.ball.visible=!open && !h.panelInput
       h.beam.visible=open
       h.cone.visible=h.panelInput && h.ready
@@ -332,7 +384,10 @@ export function controls(app,xr){
         h.beam.position.z=-h.beam.scale.y/2
         h.radius=settings[h.side]
       }else if(!app.busy){
-        if(history.box){
+        if(history.box || (history.stroke && history.stroke.hand!==h)){
+          h.inside.clear()
+          h.mirrored.clear()
+          if(grip) h.ready=false
           h.trigger=trigger;h.low=low;h.high=high
           continue
         }
@@ -345,7 +400,7 @@ export function controls(app,xr){
           h.trigger=trigger;h.low=low;h.high=high
           continue
         }
-        if(h===left){
+        if(h===left && !history.stroke){
           if(low&&!h.low) app.history.apply()
           if(high&&!h.high) app.history.apply(true)
         }
@@ -357,32 +412,56 @@ export function controls(app,xr){
         }
         const radius=settings[h.side]/1000
         h.ball.scale.setScalar(radius)
-        if(!modifier && !(app.selection?.length>1) && app.mesh && !app.mesh.isGroup && !h.grab && !app.history.grip) query(app.mesh,h.point,radius,h.inside,undefined,h.mirrored)
-        else{
+        const mesh=app.mesh && !app.mesh.isGroup && !(app.selection?.length>1)?app.mesh:null
+        const selecting=mesh && settings.tool===tools.select
+        if(mesh && (selecting || !modifier) && !h.grab && !history.grip){
+          h.collection=query(mesh,h.point,radius,h.inside,undefined,h.mirrored,selecting)
+        }else{
           h.inside.clear()
           h.mirrored.clear()
         }
-        if(trigger&&!h.trigger&&!app.history.grip){
-          if(h.inside.size){
-            app.history.begin(app.mesh,h,settings.constraint)
+        if(trigger && !h.trigger && !history.grip && !history.stroke){
+          if(selecting && !history.active){
+            if(h.inside.size){
+              if(!modifier) mesh.selectedVertices.clear()
+              history.stroke={hand:h,mesh,vertices:mesh.vertices}
+            }else history.box=new SelectionBox(h,app.selection,modifier,workspace,mesh)
+          }else if(h.inside.size){
+            history.begin(mesh,h,settings.constraint,h.collection?mesh.selectedVertices:h.inside)
             h.inside.clear()
-          }else if(!app.history.active){
+            h.collection=false
+          }else if(!history.active){
             const index=meshAt(app.model.meshes,h.point)
             if(index>=0) app.activate(index,modifier)
             else history.box=new SelectionBox(h,app.selection,modifier,workspace)
           }
         }
+        if(history.stroke?.hand===h && trigger)
+          for(const v of h.inside) includeVertex(history.stroke.mesh,v)
         if(h.grab){
           app.history.move(h,workspace,settings.snap?settings.step:0)
           if(!trigger) app.history.end(h)
         }
-        h.grip=grip
+        h.grip=!history.stroke && !history.box && grip
       }
       h.trigger=trigger;h.low=low;h.high=high
     }
+    if(history.stroke){
+      const {hand}=history.stroke
+      if(!hand.trigger){
+        history.stroke=null
+        if(hand.squeezed) hand.ready=false
+        radial.dismiss()
+      }
+      return hands
+    }
     if(history.box){
       const box=history.box
-      if(box.hand.trigger || box.dragging) box.update(app,workspace)
+      if(box.mesh) for(const h of hands){
+        h.inside.clear()
+        h.mirrored.clear()
+      }
+      if(box.mesh || box.hand.trigger || box.dragging) box.update(app,workspace)
       if(!box.hand.trigger) endBox(false)
       return hands
     }
@@ -405,7 +484,10 @@ export function controls(app,xr){
       else if(deselect) finishAlignment(true)
       return hands
     }
-    if(deselect && !a && !history.locked) app.activate(-1)
+    if(deselect && !a && !history.locked){
+      if(app.mesh?.selectedVertices?.size) app.mesh.selectedVertices.clear()
+      else app.activate(-1)
+    }
     if(!a || open || history.active || app.busy){
       history.endGrip()
       manipulate()

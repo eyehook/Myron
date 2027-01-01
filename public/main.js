@@ -58,10 +58,11 @@ const app={scene,selection:[],history:new History(),
     this.menu.ui.update('active',{value:this.model.meshes.indexOf(next.at(-1))},{silent:true})
     if(next.length===this.selection.length && next.every((m,i)=>m===this.selection[i])) return
     this.previewAxis=null
+    this.mesh?.selectedVertices?.clear()
     this.selection=next
   },
   drawMarkers(hands){
-    if(this.history.box){
+    if(this.history.box && !this.history.box.mesh){
       this.dots?.hide()
       return
     }
@@ -125,7 +126,7 @@ renderer.setAnimationLoop((now,frame)=>{
   last=now
   workspace.updateMatrixWorld()
   const {box,alignment}=app.history
-  precisionGuides.update(box || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis,app.symmetrizePreview)
+  precisionGuides.update((box && !box.mesh) || app.mesh?.isGroup || app.selection.length>1?app.selection:app.mesh,settings.constraint,alignment,box,app.previewAxis,app.symmetrizePreview)
   app.drawMarkers(hands)
   renderer.render(scene,camera)
 })

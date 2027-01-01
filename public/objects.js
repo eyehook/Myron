@@ -1,3 +1,4 @@
+import {extendSelection} from './precision.js'
 import {groupData,regroup} from './groups.js'
 import * as T from './three/three.module.min.js'
 import {MeshData} from './mesh.js'
@@ -247,7 +248,10 @@ function resetOperation(mesh,apply,selected){
       writeGeometry(mesh,forward?baked:original,flip)
       for(const change of children) change(forward)
     }
-    if(apply) Object.assign(mesh,forward?{symmetry:'Off',pairs:null}:state)
+    if(apply){
+      Object.assign(mesh,forward?{symmetry:'Off',pairs:null}:state)
+      extendSelection(mesh)
+    }
     restore(node,forward?reset:before)
   }}
 }

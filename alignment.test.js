@@ -179,7 +179,7 @@ function xr(t,axis){
     button(r,0,false)
   }
   down();up()
-  click(2,6)
+  click(2,7)
   click(1,4)
   if(!axis) return {a,b,app,history,l,r,step,up,down,click,aim}
   click('XYZ'.indexOf(axis),3)
@@ -212,7 +212,7 @@ test('XR context menu remains open across actions and Exit restores normal contr
     assert.ok(!ring.visible)
     down();up()
     assert.ok(ring.visible)
-    assert.equal(ring.children.length,13)
+    assert.equal(ring.children.length,15)
     down()
     button(r,5,true)
     assert.equal(app.selection.length,0)
@@ -470,7 +470,7 @@ test('Align hover switches axis without editing, clears on loss, Back, close and
   aim(1,3)
   down()
   assert.equal(app.previewAxis,null)
-  up();click(2,6);click(1,4)
+  up();click(2,7);click(1,4)
   click(0,3)
   assert.equal(app.previewAxis,null)
   assert.equal(history.alignment.axis,'X')

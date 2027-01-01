@@ -7,6 +7,17 @@ export const constraints=['Free','X','Y','Z','XY','XZ','YZ']
 const cell=(x,y,z)=>Math.imul(x,73856093)^Math.imul(y,19349663)^Math.imul(z,83492791)
 
 // A self reference marks a centerline vertex. -1 means unpaired.
+export function includeVertex(mesh,v){
+  mesh.selectedVertices.add(v)
+  const id=mesh.pairs?.[v.id]
+  if(id>=0) mesh.selectedVertices.add(mesh.vertices[id])
+}
+
+export function extendSelection(mesh){
+  if(mesh.pairs && mesh.selectedVertices)
+    for(const v of mesh.selectedVertices) includeVertex(mesh,v)
+}
+
 export function setSymmetry(mesh,mode,tolerance=pairTolerance){
   if(mesh.symmetry===mode) return
   mesh.symmetry=mode
@@ -45,6 +56,7 @@ export function setSymmetry(mesh,mode,tolerance=pairTolerance){
     pairs[id]=other
     pairs[other]=id
   }
+  extendSelection(mesh)
 }
 
 export function restrict(v,mode){

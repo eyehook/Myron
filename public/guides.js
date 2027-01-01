@@ -192,6 +192,7 @@ export function guides(workspace){
       gesture.bounds.getCenter(volume.position)
       gesture.bounds.getSize(volume.scale)
     }
+    if(gesture?.mesh) gesture=null
     if(gesture && lastSelection===mesh) return
     lastSelection=gesture?mesh:null
     if(alignment || gesture || !Array.isArray(mesh) || mesh.length<2) preview=null

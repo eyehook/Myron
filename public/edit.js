@@ -17,26 +17,36 @@ function secondary(mesh,v,mate,inside,center){
   return d===other?v.id>mate.id:d>other
 }
 
-export function query(mesh,center,radius,result,tolerance=1e-7,mirrored){
+export function query(mesh,center,radius,result,tolerance=1e-7,mirrored,painting=false){
   mirrored?.clear()
   result.clear()
   // MeshData stores vertices in ascending, stable ID order.
-  let first,group=false
+  let first,group=false,collection=false
   for(const v of mesh.vertices){
-    if(v.owner || tmp.copy(v.p).applyMatrix4(mesh.frame.matrixWorld).distanceToSquared(center)>radius*radius) continue
-    if(mesh.pairs && partner(mesh,v)?.owner) continue
+    if(tmp.copy(v.p).applyMatrix4(mesh.frame.matrixWorld).distanceToSquared(center)>radius*radius) continue
+    if(!painting && mesh.selectedVertices?.has(v)) collection=true
+    if(v.owner || partner(mesh,v)?.owner) continue
     first??=v
     if(!group && v.p.distanceToSquared(first.p)>tolerance*tolerance) group=true
     result.add(v)
   }
-  if(!group && result.size>1){
+  if(collection){
+    for(const v of result) if(!mesh.selectedVertices.has(v)) result.delete(v)
+    for(const v of mesh.selectedVertices) if(v.owner || partner(mesh,v)?.owner){
+      result.clear()
+      return false
+    }
+  }
+  if(!painting && !collection && !group && result.size>1){
     result.clear()
     result.add(first)
   }
-  if(mirrored && mesh.pairs) for(const v of result){
+  const targets=collection?mesh.selectedVertices:result
+  if(mirrored && mesh.pairs) for(const v of targets){
     const mate=partner(mesh,v)
-    if(mate && !secondary(mesh,v,mate,result,center)) mirrored.add(mate)
+    if(mate && !secondary(mesh,v,mate,targets,center)) mirrored.add(mate)
   }
+  return collection
 }
 
 export function meshAt(meshes,point){
@@ -336,9 +346,10 @@ export class History {
   future=[]
   active=0
   grip=null
+  stroke=null
   box=null
   alignment=null
-  get locked(){return !!(this.active || this.grip || this.box || this.alignment)}
+  get locked(){return !!(this.active || this.grip || this.stroke || this.box || this.alignment)}
   discardFuture(){
     if(!this.future.length) return
     const resources=new Set()
@@ -387,8 +398,8 @@ export class History {
       for(const change of changes) restore(change.node,redo?change.after:change.before)
     }})
   }
-  begin(mesh,hand,mode='Free'){
-    if(mesh.isGroup || this.grip || this.box || this.alignment) return
+  begin(mesh,hand,mode='Free',targets=hand.inside){
+    if(mesh.isGroup || this.grip || this.stroke || this.box || this.alignment) return
     const rows=[],primaries=[]
     const center=new Vector3().setFromMatrixPosition(hand.pose)
     function capture(v,mirrored){
@@ -398,14 +409,19 @@ export class History {
       rows.push(row)
       return row
     }
-    let direct=0
-    for(const v of hand.inside){
+    let direct=0,first,distinct=false
+    if(targets===mesh.selectedVertices){
+      for(const v of targets) if(v.owner || partner(mesh,v)?.owner) return
+    }
+    for(const v of targets){
+      first??=v
+      if(!distinct && v.p.distanceToSquared(first.p)>1e-14) distinct=true
       const mate=partner(mesh,v)
-      if(v.owner || mate?.owner || secondary(mesh,v,mate,hand.inside,center)) continue
+      if(v.owner || mate?.owner || secondary(mesh,v,mate,targets,center)) continue
       const row=capture(v,false)
       direct++
       if(mate){
-        if(hand.inside.has(mate)) direct++
+        if(targets.has(mate)) direct++
         row.mirror=capture(mate,true)
       }
       row.center=mesh.pairs?.[v.id]===v.id
@@ -414,7 +430,7 @@ export class History {
     if(!rows.length) return
     this.active++
     const axis=mesh.pairs?mesh.symmetry.toLowerCase():null
-    hand.grab={mesh,rows,primaries,axis,mode,group:direct>1,start:hand.pose.clone(),
+    hand.grab={mesh,rows,primaries,axis,mode,group:targets===mesh.selectedVertices?distinct:direct>1,start:hand.pose.clone(),
       origin:hand.position?.clone()??center,changed:[]}
   }
   move(hand,workspace,step){

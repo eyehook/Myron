@@ -14,6 +14,7 @@ export class MeshData {
     this.parts=parts
     this.frame=parts[0]
     this.nextLogicalId=source?.nextLogicalId??0
+    this.selectedVertices=new Set()
     this.vertices=[]
     this.triangles=[]
     this.edges=new Map()
