@@ -4,7 +4,7 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
-Milestone 20 is **v0.7.34**. Myron starts empty and keeps the live model in memory across XR sessions. The browser page opens local GLBs with a native file picker and saves through the native save dialog or QuestLab’s read/write folder picker. The saved checkpoint updates after the filesystem write closes. Browsers without a writable picker display an error. The Files tab and Node file APIs are removed.
+Milestone 20 is **v0.7.35**. Myron starts empty and keeps the live model in memory across XR sessions. The browser page opens local GLBs with a native file picker and saves only through QuestLab’s read/write folder picker. The saved checkpoint updates after the filesystem write closes. Browsers without a writable folder picker display an error. The Files tab and Node file APIs are removed.
 
 The suite checks session teardown and reentry with model identities, selections and history retained. A desktop Chrome smoke test at `/Myron/` checked empty startup, textured GLB load, canceled and invalid input, filesystem write and reimport with UVs, normals and transforms, plus empty GLB round trip. A connected Quest is needed to verify the physical headset browser’s read/write pickers and immersive regression workflow. Production is [Myron on GitHub Pages](https://eyehook.github.io/Myron/).
 

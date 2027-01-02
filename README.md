@@ -6,7 +6,7 @@ A standalone WebXR vertex editor for Meta Quest 3. Edit a static triangle model 
 
 1. Open [Myron on GitHub Pages](https://eyehook.github.io/Myron/) in Quest Browser. Each new page starts with an empty scene. To open a model, choose **Load GLB** and select a self-contained static triangle GLB from the device.
 2. Choose **Enter VR**. Use **Add** in the left-palm menu to start from scratch. The grid stays level and fixed foveated rendering defaults to off. Open **Settings** from the same menu.
-3. Exit VR before choosing **Save GLB**. Choose the folder and filename in the native save dialog. If the browser provides a folder picker only, choose a folder and enter a filename. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Myron reports success after the write completes.
+3. Exit VR before choosing **Save GLB**. Choose a writable folder in the browser picker, then enter a filename. Saving requires browser support for a writable folder picker. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Myron reports success after the write completes.
 4. Reenter VR from the same tab to continue editing with the same selection, tools and undo history. Reloading or closing the page releases the scene from memory. Myron warns before replacing a changed scene and requests a browser warning before leaving. The browser can suppress the leave warning.
 
 ## Deploy to GitHub Pages

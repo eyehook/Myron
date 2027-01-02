@@ -140,38 +140,33 @@ filePicker.onchange=()=>{
 }
 saveButton.onclick=()=>fileOperation('Choose where to save…',async()=>{
   const suggestedName=sourceName?sourceName.replace(/\.glb$/i,'')+'_edited.glb':'untitled.glb'
-  let handle,directory,name
-  if(window.showSaveFilePicker){
-    handle=await window.showSaveFilePicker({id:'myron-glb',suggestedName,types:glbTypes})
-  }else if(window.showDirectoryPicker){
-    directory=await window.showDirectoryPicker({id:'myron-glb',mode:'readwrite'})
-    name=window.prompt('File name in '+directory.name,suggestedName)?.trim()
-    if(!name) return 'Save canceled.'
-    if(/[\\/]/.test(name) || name==='.' || name==='..') throw Error('Enter a file name without a folder path.')
-    if(!/\.glb$/i.test(name)) name+='.glb'
-  }else{
-    throw Error('This browser cannot save to a chosen folder. A browser with a native save or folder picker is required.')
+  if(typeof window.showDirectoryPicker!=='function')
+    throw Error('This browser does not provide a writable folder picker.')
+
+  const directory=await window.showDirectoryPicker({id:'myron-glb',mode:'readwrite'})
+  let name=window.prompt('File name in '+directory.name,suggestedName)?.trim()
+  if(!name) return 'Save canceled.'
+  if(/[\\/]/.test(name) || name==='.' || name==='..') throw Error('Enter a file name without a folder path.')
+  if(!/\.glb$/i.test(name)) name+='.glb'
+
+  try{
+    await directory.getFileHandle(name)
+    throw Error('A file with that name already exists. Choose a different name.')
+  }catch(error){
+    if(error.name!=='NotFoundError') throw error
   }
   status.textContent='Saving GLB…'
   const binary=await encode(app.model.scene)
-  if(directory){
-    try{
-      await directory.getFileHandle(name)
-      throw Error('A file with that name already exists. Choose a different name.')
-    }catch(error){
-      if(error.name!=='NotFoundError') throw error
-    }
-    handle=await directory.getFileHandle(name,{create:true})
-  }
+  const handle=await directory.getFileHandle(name,{create:true})
   try{
     const stream=await handle.createWritable()
     await new Blob([binary]).stream().pipeTo(stream)
   }catch(error){
-    if(directory) await directory.removeEntry(name).catch(()=>{})
+    await directory.removeEntry(name).catch(()=>{})
     throw error
   }
   savedRevision=revision()
-  return 'Saved '+handle.name
+  return 'Saved '+handle.name+' in '+directory.name
 })
 window.addEventListener('beforeunload',event=>{
   const {active,stroke,grip,alignment}=app.history
