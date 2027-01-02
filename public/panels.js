@@ -170,8 +170,6 @@ export class FloatingPanel {
 
 export const panelLayoutKey='myron.panelLayout.v2'
 
-// One level frame for the whole layout. Looking at a panel while closing
-// or moving it must not rotate it relative to the other panels.
 function entryFrame(head){
   const back=new T.Vector3().setFromMatrixColumn(head,2)
   back.y=0
@@ -183,78 +181,40 @@ function entryFrame(head){
     .setPosition(new T.Vector3().setFromMatrixPosition(head))
 }
 
-function validPose(entry){
-  const finite=(values,n)=>Array.isArray(values) && values.length===n && values.every(Number.isFinite)
-  return typeof entry?.open==='boolean' && finite(entry.position,3) &&
-    entry.position.every(x=>Number.isFinite(Math.fround(x))) &&
-    finite(entry.orientation,4) && Math.abs(Math.hypot(...entry.orientation)-1)<1e-5
-}
-
 export class PanelManager {
   constructor(scene){
     this.scene=scene
     this.cache=new Map()
     this.opened=new Map()
     this.owners=new Map()
-    this.layout=new Map()
-    this.toLayout=new T.Matrix4()
+    this.visibleIds=new Set()
   }
-  // Called on the first tracked pose of each XR session. Keep the in-memory
-  // layout between sessions even if the browser denies storage access.
   restore(specs,head=new T.Matrix4()){
-    const frame=entryFrame(head)
-    this.toLayout.copy(frame).invert()
     if(!this.loaded){
       this.loaded=true
-      let saved,legacy
       try{
-        const raw=globalThis.localStorage?.getItem(panelLayoutKey)
-        legacy=raw==null
-        saved=JSON.parse(legacy?globalThis.localStorage?.getItem('myron.panelLayout.v1')??'null':raw)
+        const storage=globalThis.localStorage
+        const saved=JSON.parse(storage?.getItem(panelLayoutKey)??storage?.getItem('myron.panelLayout.v1')??'null')
+        if(Array.isArray(saved)) for(const {id} of specs){
+          if(saved.some(entry=>entry?.id===id && entry.open===true)) this.visibleIds.add(id)
+        }
       }catch{return}
-      if(!Array.isArray(saved)) return
-      const known=new Set(specs.map(spec=>spec.id))
-      for(const entry of saved) if(known.has(entry?.id) && validPose(entry)){
-        const {id,open,position,orientation}=entry
-        // v1 had no headset reference. Keep visibility and use default placement.
-        this.layout.set(id,legacy?{id,open}:{id,open,position,orientation})
-      }
     }
-    let migrated=false
+    const frame=entryFrame(head)
     for(const spec of specs){
-      const entry=this.layout.get(spec.id)
-      if(!entry) continue
+      const visible=this.visibleIds.has(spec.id)
+      if(!visible && !this.cache.has(spec.id)) continue
       const panel=this.cache.get(spec.id)??new FloatingPanel(spec)
       this.cache.set(spec.id,panel)
-      if(entry.position){
-        panel.object.position.fromArray(entry.position).applyMatrix4(frame)
-        panel.object.quaternion.fromArray(entry.orientation).normalize()
-          .premultiply(new T.Quaternion().setFromRotationMatrix(frame))
-        panel.sync()
-      }else panel.place(frame)
-      if(entry.open) this.attach(panel)
-      if(!entry.position){
-        this.capture(panel)
-        migrated=true
-      }
+      panel.place(frame)
+      if(visible) this.attach(panel)
     }
-    if(migrated) this.persist()
   }
-  capture(panel){
-    const {id,object}=panel
-    const position=object.position.clone().applyMatrix4(this.toLayout)
-    const orientation=new T.Quaternion().setFromRotationMatrix(this.toLayout).multiply(object.quaternion)
-    const entry={id,open:this.opened.has(id),position:position.toArray(),orientation:orientation.toArray()}
-    if(!validPose(entry)) return
-    this.layout.set(id,entry)
-  }
-  save(panel){
-    this.capture(panel)
-    this.persist()
-  }
-  persist(){
-    try{globalThis.localStorage?.setItem(panelLayoutKey,JSON.stringify([...this.layout.values()]))}
-    catch{ /* Private browsing or a full quota still allows in-memory placement. */ }
+  saveVisibility(){
+    this.visibleIds=new Set(this.opened.keys())
+    const entries=[...this.visibleIds].map(id=>({id,open:true}))
+    try{globalThis.localStorage?.setItem(panelLayoutKey,JSON.stringify(entries))}
+    catch{ /* Keep visibility in memory when storage is unavailable. */ }
   }
   attach(panel){
     this.opened.set(panel.id,panel)
@@ -276,7 +236,7 @@ export class PanelManager {
     }
     if(!this.opened.has(spec.id)){
       this.attach(panel)
-      this.save(panel)
+      this.saveVisibility()
     }
     return panel
   }
@@ -289,11 +249,10 @@ export class PanelManager {
     this.opened.delete(panel.id)
     panel.object.removeFromParent()
     this.clearHover(panel)
-    this.save(panel)
+    this.saveVisibility()
   }
   finishMove(panel){
     panel.mover=null
-    this.save(panel)
   }
   release(hand){
     const state=this.owners.get(hand)

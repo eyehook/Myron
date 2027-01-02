@@ -460,7 +460,7 @@ function storageFixture(t){
   return storage
 }
 
-test('XR reload restores both poses, preserves closed placement and writes only at gesture boundaries',async t=>{
+test('XR reentry resets moved panels and stores only visibility',async t=>{
   const storage=storageFixture(t)
   const {app,panel,l,r,button,step,up,down,choose,end}=await fixture(t)
   down();up();choose(4,8);choose(3,4);down()
@@ -476,51 +476,19 @@ test('XR reload restores both poses, preserves closed placement and writes only 
       hand.targetRaySpace.premultiply(mat().makeRotationZ(.06).setPosition(.01,.02,-.01))
       step()
     }
-    assert.equal(storage.writes,2+i)
     button(hand,1,false)
-    assert.equal(storage.writes,3+i)
   }
-  const poses=[panel,tools].map(p=>p.object.matrix.clone())
-  for(const row of JSON.parse(storage.raw))
-    assert.deepEqual(Object.keys(row).sort(),['id','open','orientation','position'])
+  assert.equal(storage.writes,2)
+  assert.deepEqual(JSON.parse(storage.raw),[{id:'constraint',open:true},{id:'tools',open:true}])
+  const moved=tools.object.matrix.clone()
+  app.panels.close(tools)
+  same(app.panels.open(tools.spec,mat()).object.matrix,moved)
+  app.panels.close(tools)
   end()
-  assert.equal(storage.writes,4)
   step()
-  assert.equal(app.panels.opened.size,2)
-  const originalHead=mat().setPosition(0,.238,.6)
-  const newHead=mat().makeRotationY(Math.PI).setPosition(4,5,6)
-  const expected=poses.map(p=>newHead.clone().multiply(originalHead.clone().invert()).multiply(p))
-  function reload(){
-    const next={scene:new T.Scene(),model:app.model,history:new History(),selection:[],menu:app.menu,reset(){}}
-    const tick=controls(next,{addEventListener(){},getReferenceSpace(){return {}}})
-    const frame={session:{inputSources:[],visibilityState:'visible'},getViewerPose:()=>null}
-    tick(frame,.01)
-    assert.equal(next.panels.opened.size,0)
-    const tilted=newHead.clone().multiply(mat().makeRotationX(.5)).multiply(mat().makeRotationZ(.2))
-    frame.getViewerPose=()=>({transform:{matrix:tilted.elements}})
-    tick(frame,.01)
-    frame.getViewerPose=()=>({transform:{matrix:originalHead.elements}})
-    tick(frame,.01)
-    assert.equal(next.panels.owners.size,0)
-    for(const p of next.panels.opened.values()){
-      assert.equal(p.mover,null)
-      assert.ok(!p.controls.some(item=>item.hot))
-    }
-    t.after(()=>next.panels.dispose())
-    return next.panels
-  }
-  workspace.scale.setScalar(5)
-  const second=reload()
-  same(second.opened.get('constraint').object.matrix,expected[0])
-  same(second.opened.get('tools').object.matrix,expected[1])
-  assert.equal(storage.writes,4)
-  second.close(second.opened.get('tools'))
-  second.dispose()
-  assert.equal(storage.writes,5)
-  const third=reload()
-  assert.deepEqual([...third.opened.keys()],['constraint'])
-  same(third.open(tools.spec,mat()).object.matrix,expected[1])
-  assert.equal(storage.writes,6)
+  assert.deepEqual([...app.panels.opened.keys()],['constraint'])
+  near(panel.object.position,v(.29,.048,.12))
+  near(app.panels.open(tools.spec,mat()).object.position,v(-.29,.048,.12))
 })
 
 test('invalid entries and unavailable storage leave default placement and session caching usable',t=>{
@@ -528,8 +496,7 @@ test('invalid entries and unavailable storage leave default placement and sessio
   const spec={id:'future',title:'Future',rows:[]}
   const good={id:spec.id,open:true,position:[1,2,3],orientation:[0,0,0,1]}
   for(const raw of [null,'{','{}',...[
-    {orientation:[0,0,0,0]},{orientation:[0,0,1]},{orientation:[0,0,0,8]},
-    {position:[1,null,2]},{position:[1,2,1e100]},{open:1},{id:'unknown'}
+    {open:1},{id:'unknown'}
   ].map(overrides=>JSON.stringify([{...good,...overrides}]))]){
     storage.raw=raw
     const manager=new PanelManager(new T.Scene())
@@ -543,7 +510,7 @@ test('invalid entries and unavailable storage leave default placement and sessio
   const manager=new PanelManager(new T.Scene())
   manager.restore([spec])
   assert.equal(manager.cache.size,1)
-  near(manager.opened.get(spec.id).object.position,v(1,2,3))
+  near(manager.opened.get(spec.id).object.position,v(.29,-.19,-.48))
   manager.dispose()
   Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw Error('blocked')}})
   const blocked=new PanelManager(new T.Scene())
@@ -556,7 +523,7 @@ test('invalid entries and unavailable storage leave default placement and sessio
   blocked.dispose()
 })
 
-test('legacy room poses reset once and cached panels follow a different XR entry frame',t=>{
+test('legacy poses are ignored and cached panels reset to the new entry frame',t=>{
   const storage=storageFixture(t)
   const specs=['tools','constraint'].map((id,i)=>({id,title:id,rows:[],config:{side:i?.29:-.29}}))
   storage.legacy=JSON.stringify(specs.map(({id},i)=>({id,open:i===0,position:[9,9,9],orientation:[0,1,0,0]})))
@@ -566,8 +533,10 @@ test('legacy room poses reset once and cached panels follow a different XR entry
   const tools=manager.opened.get('tools')
   assert.equal(manager.opened.size,1)
   near(tools.object.position,v(-.29,-.19,-.48).applyMatrix4(head))
-  assert.equal(storage.writes,1)
+  assert.equal(storage.writes,0)
   const relative=head.clone().invert().multiply(tools.object.matrix)
+  tools.object.rotateX(.7)
+  tools.object.position.set(9,9,9)
   manager.endSession()
   const next=mat().makeRotationY(-1.2).setPosition(-1,1.4,2)
   manager.restore(specs,next)
