@@ -97,17 +97,14 @@ const saveButton=document.querySelector('#save')
 const current=document.querySelector('#current')
 const dirty=document.querySelector('#dirty')
 const status=document.querySelector('#status')
-let sourceName, requestedDownload, xrSupported=false, entering=false
+let sourceName, savedRevision, xrSupported=false, entering=false
 const revision=()=>app.history.past.at(-1)
 function updatePage(){
   const unavailable=app.busy || entering || renderer.xr.isPresenting
   loadButton.disabled=saveButton.disabled=!!unavailable
   vr.disabled=!!unavailable || !xrSupported
   current.textContent=app.name
-  dirty.hidden=!revision()
-  dirty.textContent=revision() && revision()===requestedDownload
-    ?'Download requested for these changes. Check your downloads.'
-    :'Unsaved changes'
+  dirty.hidden=revision()===savedRevision
 }
 async function fileOperation(message,action){
   if(app.busy || entering || renderer.xr.isPresenting) return
@@ -115,42 +112,70 @@ async function fileOperation(message,action){
   status.textContent=message
   updatePage()
   try{status.textContent=await action()}
-  catch(error){status.textContent=error.message}
+  catch(error){status.textContent=error.name==='AbortError'?'File selection canceled.':error.message}
   finally{app.busy=false;updatePage()}
 }
-loadButton.onclick=()=>filePicker.click()
+const glbTypes=[{description:'Binary glTF model',accept:{'model/gltf-binary':['.glb']}}]
+
+async function installFile(file){
+  if(revision()!==savedRevision && !window.confirm('Replace the current scene? Unsaved changes will be lost.'))
+    return 'Load canceled.'
+  const model=await decode(await file.arrayBuffer())
+  app.install(model,file.name)
+  sourceName=file.name
+  savedRevision=undefined
+  return 'Loaded '+file.name
+}
+loadButton.onclick=()=>{
+  if(!window.showOpenFilePicker) return filePicker.click()
+  return fileOperation('Choose a GLB…',async()=>{
+    const [handle]=await window.showOpenFilePicker({id:'myron-glb',types:glbTypes})
+    return installFile(await handle.getFile())
+  })
+}
 filePicker.onchange=()=>{
   const file=filePicker.files[0]
   filePicker.value=''
-  if(!file) return
-  if(revision() && !window.confirm('Replace the current scene? Any changes you haven’t saved will be lost.')) return
-  return fileOperation('Loading GLB…',async()=>{
-    try{
-      const model=await decode(await file.arrayBuffer())
-      app.install(model,file.name)
-      sourceName=file.name
-      requestedDownload=undefined
-      return 'Loaded '+file.name
-    }catch(error){throw Error('Could not load GLB. '+error.message)}
-  })
+  if(file) return fileOperation('Loading GLB…',()=>installFile(file))
 }
-saveButton.onclick=()=>fileOperation('Preparing GLB…',async()=>{
-  const name=sourceName?sourceName.replace(/\.glb$/i,'')+'_edited.glb':'untitled.glb'
+saveButton.onclick=()=>fileOperation('Choose where to save…',async()=>{
+  const suggestedName=sourceName?sourceName.replace(/\.glb$/i,'')+'_edited.glb':'untitled.glb'
+  let handle,directory,name
+  if(window.showSaveFilePicker){
+    handle=await window.showSaveFilePicker({id:'myron-glb',suggestedName,types:glbTypes})
+  }else if(window.showDirectoryPicker){
+    directory=await window.showDirectoryPicker({id:'myron-glb',mode:'readwrite'})
+    name=window.prompt('File name in '+directory.name,suggestedName)?.trim()
+    if(!name) return 'Save canceled.'
+    if(/[\\/]/.test(name) || name==='.' || name==='..') throw Error('Enter a file name without a folder path.')
+    if(!/\.glb$/i.test(name)) name+='.glb'
+  }else{
+    throw Error('This browser cannot save to a chosen folder. A browser with a native save or folder picker is required.')
+  }
+  status.textContent='Saving GLB…'
+  const binary=await encode(app.model.scene)
+  if(directory){
+    try{
+      await directory.getFileHandle(name)
+      throw Error('A file with that name already exists. Choose a different name.')
+    }catch(error){
+      if(error.name!=='NotFoundError') throw error
+    }
+    handle=await directory.getFileHandle(name,{create:true})
+  }
   try{
-    const binary=await encode(app.model.scene)
-    const url=URL.createObjectURL(new Blob([binary],{type:'model/gltf-binary'}))
-    const link=document.createElement('a')
-    link.href=url
-    link.download=name
-    setTimeout(()=>URL.revokeObjectURL(url),60000)
-    link.click()
-    requestedDownload=revision()
-    return 'Download requested · '+name
-  }catch(error){throw Error('Could not prepare GLB. '+error.message)}
+    const stream=await handle.createWritable()
+    await new Blob([binary]).stream().pipeTo(stream)
+  }catch(error){
+    if(directory) await directory.removeEntry(name).catch(()=>{})
+    throw error
+  }
+  savedRevision=revision()
+  return 'Saved '+handle.name
 })
 window.addEventListener('beforeunload',event=>{
   const {active,stroke,grip,alignment}=app.history
-  if(!revision() && !active && !stroke?.brush && !grip?.rows && !alignment) return
+  if(revision()===savedRevision && !active && !stroke?.brush && !grip?.rows && !alignment) return
   event.preventDefault()
   event.returnValue=true
 })

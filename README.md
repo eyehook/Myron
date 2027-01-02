@@ -6,8 +6,8 @@ A standalone WebXR vertex editor for Meta Quest 3. Edit a static triangle model 
 
 1. Open [Myron on GitHub Pages](https://eyehook.github.io/Myron/) in Quest Browser. Each new page starts with an empty scene. To open a model, choose **Load GLB** and select a self-contained static triangle GLB from the device.
 2. Choose **Enter VR**. Use **Add** in the left-palm menu to start from scratch. The grid stays level and fixed foveated rendering defaults to off. Open **Settings** from the same menu.
-3. Exit VR before choosing **Save GLB**. The browser handles the download and filename choice. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Check the browser’s downloads or the Quest Files app for completion.
-4. Reenter VR from the same tab to continue editing with the same selection, tools and undo history. Reloading or closing the page releases the scene from memory. Myron warns before replacing a changed scene and requests a browser warning before leaving. The browser can suppress the leave warning, and a download request leaves the warning active until the scene is replaced or changes are undone.
+3. Exit VR before choosing **Save GLB**. Choose the folder and filename in the native save dialog. If the browser provides a folder picker only, choose a folder and enter a filename. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Myron reports success after the write completes.
+4. Reenter VR from the same tab to continue editing with the same selection, tools and undo history. Reloading or closing the page releases the scene from memory. Myron warns before replacing a changed scene and requests a browser warning before leaving. The browser can suppress the leave warning.
 
 ## Deploy to GitHub Pages
 
@@ -16,7 +16,7 @@ A standalone WebXR vertex editor for Meta Quest 3. Edit a static triangle model 
 
 ## Local development
 
-Run `node server.js` with Node 22 or newer and open [localhost:8080](http://localhost:8080/) on the Mac. For Quest testing over USB, connect one authorized headset and run `./start.sh`. Open the same URL in Quest Browser. The launcher starts the static server and forwards port 8080 through ADB. The page uses the same local GLB picker and download on both hosts. Run `node --test` from the repository root for automated checks.
+Run `node server.js` with Node 22 or newer and open [localhost:8080](http://localhost:8080/) on the Mac. For Quest testing over USB, connect one authorized headset and run `./start.sh`. Open the same URL in Quest Browser. The launcher starts the static server and forwards port 8080 through ADB. The page uses the same local GLB pickers on both hosts. Run `node --test` from the repository root for automated checks.
 
 ## Controls
 
