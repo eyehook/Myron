@@ -16,6 +16,7 @@ fail() {
 PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 NODE="$(command -v node || echo '/Applications/ChatGPT.app/Contents/Resources/node')"
 [[ -x "$NODE" ]] || fail 'Install Node.js 22 or newer.'
+[[ -x "$ADB" ]] || ADB='/Applications/Meta VR Developer Hub.app/Contents/Resources/bin/adb'
 if [[ ! -x "$ADB" ]]; then
   ADB="$(command -v adb)" || fail 'Install Meta Quest Developer Hub in Applications or add Android platform-tools to PATH.'
 fi

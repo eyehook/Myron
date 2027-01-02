@@ -10,13 +10,8 @@ export const samples={
   Sphere:()=>new T.SphereGeometry(.5,32,20),
   Cylinder:()=>new T.CylinderGeometry(.4,.4,1,24,4)
 }
-async function api(path,options){
-  const response=await fetch('/api/'+path,options)
-  if(!response.ok) throw Error('Server error '+response.status)
-  return response
-}
-export const list=async()=> (await api('imports')).json()
-export async function load(name){
+// Procedural fixtures used by the editor tests.
+export function load(name){
   if(name==='Empty') return {scene:new T.Group(),meshes:[]}
   if(Object.hasOwn(samples,name)){
     const scene=new T.Group()
@@ -25,13 +20,23 @@ export async function load(name){
     scene.add(mesh)
     return prepare({scene})
   }
-  const data=await (await api('imports/'+encodeURIComponent(name))).arrayBuffer()
+  throw Error('Unknown sample')
+}
+
+export async function decode(data){
+  const header=new DataView(data)
+  if(data.byteLength<20 || header.getUint32(0,true)!==0x46546c67 ||
+     header.getUint32(4,true)!==2 || header.getUint32(8,true)!==data.byteLength)
+    throw Error('Choose a valid GLB 2.0 file')
   const manager=new T.LoadingManager()
   manager.setURLModifier(url=>{
     if(!/^(blob:|data:)/.test(url)) throw Error('Embed GLB resources')
     return url
   })
-  return prepare(await new GLTFLoader(manager).parseAsync(data,''))
+  const gltf=await new GLTFLoader(manager).parseAsync(data,'')
+  if(gltf.scene && !gltf.scene.children.length && !gltf.animations.length)
+    return {scene:gltf.scene,meshes:[]}
+  return prepare(gltf)
 }
 export function prepare({scene,parser,animations=[]}){
   if(animations.length) throw Error('Animation unsupported')
@@ -71,9 +76,5 @@ export function encode(scene){
     if(o.isMesh && !o.geometry.index?.count && !o.geometry.attributes.position.count) o.isMesh=false
     if(o.isMesh) o.material=Array.isArray(o.material)?o.material.map(solid):solid(o.material)
   })
-  return new GLTFExporter().parseAsync(root,{binary:true,onlyVisible:false})
-}
-export async function save(scene,name){
-  const filename=(!name||name==='Empty'?'Myron':name).replace(/\.glb$/i,'')+'_edited.glb'
-  return (await api('exports/'+encodeURIComponent(filename),{method:'POST',headers:{'Content-Type':'model/gltf-binary'},body:await encode(scene)})).text()
+  return new GLTFExporter().parseAsync(root.children.length?root:new T.Scene(),{binary:true,onlyVisible:false})
 }

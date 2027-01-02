@@ -4,6 +4,10 @@ Myron is a browser-based WebXR mesh editor for Meta Quest 3. Start with `git sta
 
 ## Last checkpoint
 
+Milestone 20 is **v0.7.33**. Myron starts empty and keeps the live model in memory across XR sessions. The browser page opens local GLBs with a native file input and exports through browser downloads. It keeps the replacement and unload warnings active after a download request because the page cannot confirm completion. The Files tab and Node file APIs are removed.
+
+The suite checks session teardown and reentry with model identities, selections and history retained. A desktop Chrome smoke test at `/Myron/` checked empty startup, textured GLB load, canceled and invalid input, file download and reimport with UVs, normals and transforms, plus empty GLB round trip. A connected Quest is needed to verify the physical headset browser’s picker, downloads and immersive regression workflow. Production is [Myron on GitHub Pages](https://eyehook.github.io/Myron/).
+
 Milestone 19 is **v0.7.32**. The Tools panel shows only Vertex Transform and Vertex Select. Brushes have their own Sculpt panel. All 201 automated tests passed. Desktop Chrome round-tripped a textured cube through GLB after each brush, preserving UVs, shading splits and texture without exporting the mask. The level 5 Icosphere round trip and all three symmetry axes passed in Node.
 
 Quest 3 Browser ran a temporary single-view WebGL benchmark on the Icosphere. Across 16 combinations of Inflate / Deflate and Smooth, 35 and 200 mm radii, X symmetry on/off and half-mask on/off, median CPU update times were 0.8–3.7 ms. Worst observed 95th percentile was 5.6 ms. Browser frame intervals varied between roughly 11 and 33 ms. Geometry count stayed at one and coarse JS heap readings stayed at 27.6 MB. Immersive stereo frame pacing, controller feel and long-session allocation behavior still need hands-on verification.
@@ -29,6 +33,7 @@ Quest 3 Browser ran a temporary single-view WebGL benchmark on the Icosphere. Ac
 | 17 | Symmetry-aware Merge and Delete, face and orphan cleanup, atomic topology or object history |
 | 18 | Create, delete and flip triangles from vertex selection, editor-only Backface Culling |
 | 19 | Soft Grab, Inflate / Deflate, Smooth, selection mask tint, pinnable Sculpt panel and level 5 Icosphere |
+| 20 | Standalone Pages deployment, browser GLB load and save, in-memory XR reentry |
 
 ## Interaction decisions to preserve
 
@@ -67,13 +72,13 @@ All browser modules below live in [public/](public/).
 | symmetrize.js, topology.js | Local clipping, seam-aware reflection, validation, topology swaps and replay |
 | view.js, guides.js, precision.js | Workspace, grid, markers, visual guides, symmetry and constraints |
 | primitives.js, objects.js | Geometry generation and object operations |
-| files.js, root-level server.js | Browser GLB handling and local file transfer |
+| files.js, root-level server.js | Browser GLB handling and static development hosting |
 
-Use self-contained static triangle GLBs. Animated and skinned assets require preprocessing. Loading replaces the model and clears history. Export first to preserve edits. Local imports/ and exports/ are gitignored.
+Use self-contained static triangle GLBs. Animated and skinned assets require preprocessing. Loading replaces the model and clears history. Save first to preserve edits.
 
 ## Development loop
 
 1. Use Node 22 or newer. Dependencies are bundled. Run `node --test` from the repository root. The server test needs permission to bind localhost. For focused menu checks use `node --test radial.test.js`.
-2. For Quest testing, connect one USB-debugging-authorized headset and run `./start.sh` on macOS. It configures ADB reverse forwarding and starts the local server. Open [localhost:8080](http://localhost:8080/) in Quest Browser, reload, check the displayed version and enter VR. Desktop preview via `node server.js` lacks tracked controller input.
+2. For Quest testing, connect one USB-debugging-authorized headset and run `./start.sh` on macOS. It configures ADB reverse forwarding and starts the local server. Open [localhost:8080](http://localhost:8080/) in Quest Browser, reload, check the displayed version and enter VR. For desktop file testing, run `node server.js`. Use Pages directly for standalone Quest testing.
 3. Check the menu at both lateral extremes, tilt the pointing wrist with the hand stationary, and briefly cover the menu controller. Confirm the selector tracks the intended button and a held trigger never activates the next level. Report separately what was tested on hardware. Stop any temporary server with Control-C when done.
 4. Follow [AGENTS.md](AGENTS.md) for versioning. The user checks the version to confirm the latest build loaded. Commit and push to main when requested. Refresh this checkpoint at milestone boundaries, including any unverified behavior.

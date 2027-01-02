@@ -3,7 +3,7 @@ import {MaskDisplay} from './mask.js'
 import {displaySurfaces} from './materials.js'
 import {select} from './selection.js'
 import * as T from './three/three.module.min.js'
-import {load} from './files.js'
+import {decode,encode} from './files.js'
 import {History} from './edit.js'
 import {menu} from './menu.js'
 import {guides} from './guides.js'
@@ -37,6 +37,8 @@ const app={scene,selection:[],history:new History(),
       workspace.remove(this.model.scene)
       this.history.dispose(this.model.scene)
     }
+    this.dots?.dispose()
+    this.dots=this.markerMesh=this.markerVertices=null
     this.model=model
     this.name=name
     this.history=new History()
@@ -83,47 +85,104 @@ const app={scene,selection:[],history:new History(),
   }
 }
 app.menu=menu(app)
-app.install(await load('Cube'),'Cube')
-app.menu.refresh()
-
-// Keep the loaded version visible. Reloading automatically would lose edits.
-const version=document.querySelector('#version').textContent
-const notice=document.querySelector('#update')
-async function checkVersion(){
-  if(document.hidden) return
-  try{
-    const response=await fetch('./index.html',{cache:'no-store'})
-    if(!response.ok) return
-    const page=new DOMParser().parseFromString(await response.text(),'text/html')
-    const latest=page.querySelector('#version')?.textContent
-    if(!latest) return
-    notice.hidden=latest===version
-    notice.textContent=notice.hidden?'':`Server has ${latest}. Export any edits before reloading.`
-  }catch{
-    // The local server can be offline while the headset is disconnected.
-  }
-}
-setInterval(checkVersion,30000)
-document.addEventListener('visibilitychange',checkVersion)
-renderer.xr.addEventListener('sessionend',checkVersion)
+app.install({scene:new T.Group(),meshes:[]},'Untitled')
 
 const mask=new MaskDisplay()
 const precisionGuides=guides(workspace)
 const input=controls(app,renderer.xr)
 const vr=document.querySelector('#vr')
-vr.textContent='WebXR unavailable'
-if(await navigator.xr?.isSessionSupported('immersive-vr')){
-  vr.disabled=false
-  vr.textContent='Enter VR'
-  vr.onclick=async()=>{
-    try{
-      const session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']})
-      await renderer.xr.setSession(session)
-    }catch(e){vr.textContent=e.message}
-  }
+const loadButton=document.querySelector('#load')
+const filePicker=document.querySelector('#file')
+const saveButton=document.querySelector('#save')
+const current=document.querySelector('#current')
+const dirty=document.querySelector('#dirty')
+const status=document.querySelector('#status')
+let sourceName, requestedDownload, xrSupported=false, entering=false
+const revision=()=>app.history.past.at(-1)
+function updatePage(){
+  const unavailable=app.busy || entering || renderer.xr.isPresenting
+  loadButton.disabled=saveButton.disabled=!!unavailable
+  vr.disabled=!!unavailable || !xrSupported
+  current.textContent=app.name
+  dirty.hidden=!revision()
+  dirty.textContent=revision() && revision()===requestedDownload
+    ?'Download requested for these changes. Check your downloads.'
+    :'Unsaved changes'
 }
+async function fileOperation(message,action){
+  if(app.busy || entering || renderer.xr.isPresenting) return
+  app.busy=true
+  status.textContent=message
+  updatePage()
+  try{status.textContent=await action()}
+  catch(error){status.textContent=error.message}
+  finally{app.busy=false;updatePage()}
+}
+loadButton.onclick=()=>filePicker.click()
+filePicker.onchange=()=>{
+  const file=filePicker.files[0]
+  filePicker.value=''
+  if(!file) return
+  if(revision() && !window.confirm('Replace the current scene? Any changes you haven’t saved will be lost.')) return
+  return fileOperation('Loading GLB…',async()=>{
+    try{
+      const model=await decode(await file.arrayBuffer())
+      app.install(model,file.name)
+      sourceName=file.name
+      requestedDownload=undefined
+      return 'Loaded '+file.name
+    }catch(error){throw Error('Could not load GLB. '+error.message)}
+  })
+}
+saveButton.onclick=()=>fileOperation('Preparing GLB…',async()=>{
+  const name=sourceName?sourceName.replace(/\.glb$/i,'')+'_edited.glb':'untitled.glb'
+  try{
+    const binary=await encode(app.model.scene)
+    const url=URL.createObjectURL(new Blob([binary],{type:'model/gltf-binary'}))
+    const link=document.createElement('a')
+    link.href=url
+    link.download=name
+    setTimeout(()=>URL.revokeObjectURL(url),60000)
+    link.click()
+    requestedDownload=revision()
+    return 'Download requested · '+name
+  }catch(error){throw Error('Could not prepare GLB. '+error.message)}
+})
+window.addEventListener('beforeunload',event=>{
+  const {active,stroke,grip,alignment}=app.history
+  if(!revision() && !active && !stroke?.brush && !grip?.rows && !alignment) return
+  event.preventDefault()
+  event.returnValue=true
+})
+renderer.xr.addEventListener('sessionend',()=>{
+  last=0
+  status.textContent='Ready'
+  updatePage()
+})
+vr.onclick=async()=>{
+  entering=true
+  updatePage()
+  let session
+  try{
+    session=await navigator.xr.requestSession('immersive-vr',{requiredFeatures:['local-floor']})
+    await renderer.xr.setSession(session)
+  }catch(error){
+    if(session) await session.end().catch(()=>{})
+    status.textContent='Could not enter VR. '+error.message
+  }finally{entering=false;updatePage()}
+}
+updatePage()
+navigator.xr?.isSessionSupported('immersive-vr').then(supported=>{
+  xrSupported=supported
+}).catch(()=>{}).finally(()=>{
+  vr.textContent=xrSupported?'Enter VR':'WebXR unavailable'
+  updatePage()
+})
+if(!navigator.xr) vr.textContent='WebXR unavailable'
+
 let last=0
 renderer.setAnimationLoop((now,frame)=>{
+  if(!frame) return
   workspace.updateMatrixWorld()
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now

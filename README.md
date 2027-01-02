@@ -2,14 +2,21 @@
 
 A standalone WebXR vertex editor for Meta Quest 3. Edit a static triangle model with both hands and export a binary glTF file. All geometry, history and rendering stay in the browser.
 
-## Start on a Mac
+## Open Myron on Quest
 
-1. Install Node.js 22 or later and Meta Quest Developer Hub (or put Android platform-tools' adb on PATH). Enable developer mode on the Quest, connect by USB, unlock it and approve USB debugging.
-2. Connect one authorized device and run `./start.sh` from the project directory in Terminal. The launcher follows QuestLab's startup pattern, sets `adb reverse tcp:8080 tcp:8080` and starts a Node HTTP server on 127.0.0.1. The launcher can also use the Node executable bundled with the ChatGPT desktop app.
-3. Open **http://localhost:8080/** in Meta Quest Browser. Select **Enter VR**. The cube starts unselected, centered 100 cm along your initial viewing direction and 50 cm down toward the floor. The grid stays level. Fixed foveated rendering defaults to off on supported headsets. Turn your left palm up and select **Settings** with the right trigger. Select **Close Settings** to return to the model.
-4. Keep the terminal open for file operations. Control-C stops the server. To remove forwarding manually, run `adb reverse --remove tcp:8080` with the same ADB executable. If startup fails, check USB authorization and whether another process is listening on 8080.
+1. Open [Myron on GitHub Pages](https://eyehook.github.io/Myron/) in Quest Browser. Each new page starts with an empty scene. To open a model, choose **Load GLB** and select a self-contained static triangle GLB from the device.
+2. Choose **Enter VR**. Use **Add** in the left-palm menu to start from scratch. The grid stays level and fixed foveated rendering defaults to off. Open **Settings** from the same menu.
+3. Exit VR before choosing **Save GLB**. The browser handles the download and filename choice. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Check the browser’s downloads or the Quest Files app for completion.
+4. Reenter VR from the same tab to continue editing with the same selection, tools and undo history. Reloading or closing the page releases the scene from memory. Myron warns before replacing a changed scene and requests a browser warning before leaving. The browser can suppress the leave warning, and a download request leaves the warning active until the scene is replaced or changes are undone.
 
-For a Mac preview use `node server.js` and open the same URL. The desktop page supports the menu and preview. Editing requires tracked controllers. Run `node --test` for automated checks. No npm installation, build, certificates, or internet access required.
+## Deploy to GitHub Pages
+
+1. In the GitHub repository, open **Settings → Pages** and select **GitHub Actions** as the source.
+2. Push to `main` or run **Deploy Myron to GitHub Pages** from the Actions tab. The workflow publishes `public/` directly. Its deployment output gives the live HTTPS URL. All application modules are bundled and use relative URLs.
+
+## Local development
+
+Run `node server.js` with Node 22 or newer and open [localhost:8080](http://localhost:8080/) on the Mac. For Quest testing over USB, connect one authorized headset and run `./start.sh`. Open the same URL in Quest Browser. The launcher starts the static server and forwards port 8080 through ADB. The page uses the same local GLB picker and download on both hosts. Run `node --test` from the repository root for automated checks.
 
 ## Controls
 
@@ -102,11 +109,10 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Tools** selects Vertex Transform, Vertex Select or a Sculpt brush for both hands. Tools → Pin opens just the two vertex tools. Sculpt → Pin opens the brushes and intensity slider.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
 - **View** toggles Grid, Wireframe, Vertex Handles and Backface Culling without closing the menu. Backface Culling starts off. Enable it in solid view to hide the backs of faces. Export keeps each material’s original sidedness. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
-- **Settings** opens the file and settings panel. Select **Close Settings** to dismiss it.
+- **Settings** opens the editor settings panel. Select **Close Settings** to dismiss it.
 
 Creation, Object commands, transform commands and Settings dismiss the ring. Tool, Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
 
-To start from scratch, export any work you want to keep, then choose **Files → Model → Empty → Import selected**. This clears the scene and history. Add shapes with the palm menu. Exporting this scene uses `Myron_edited.glb` with a numeric suffix if needed.
 
 ### Floating Tools, Sculpt and Constraint panels
 
@@ -130,7 +136,7 @@ Select one or more objects, turn your left palm up, choose **Object** for duplic
 | **Apply Transforms** | Available for mesh-only selections. Keeps the object and its children in place. Bakes the object's local position, rotation and scale into its vertices, resets its transform and turns symmetry off. Its origin now matches the parent's origin. |
 | **Clear Transforms** | Resets the local position and rotation to zero and scale to one. Geometry and symmetry stay intact. The object can move or change size, and children follow it. |
 
-Apply and Clear preserve the selection and active object. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, the Files panel reports the error.
+Apply and Clear preserve the selection and active object. Neither adds history when there is nothing to change. Applying an identity transform with symmetry enabled still turns symmetry off and can be undone. If a transform cannot be applied safely, Settings displays the error.
 
 ### Working with groups
 
@@ -173,15 +179,13 @@ Hold both grips and spread or bring your hands together to scale about the bound
 
 Add or release a hand to switch between moving and scaling. Each switch establishes a fresh starting pose. Snapping waits for movement. Release both grips to finish one undoable edit. During a grip gesture, triggers cannot edit vertices or change the selection. To move the workspace, first release both grips and pull a trigger in empty space. Workspace gestures never enter history.
 
-## Models and settings
+## Settings
 
-- **Files** — Slide Model to choose Empty, Cube, Plane, Sphere, Cylinder or a server file. Place self-contained GLBs in `imports/`, refresh, select and press Import selected. Loading replaces the current model and clears history. Export first to keep changes. Export GLB writes the whole model to `exports/name_edited.glb`, then `name_edited_1.glb` and so on. The status shows the result. The server creates both directories. Model files are ignored by Git.
 - **Mesh** — Choose **None** or select the active mesh by number and name. Switch between solid and wireframe, toggle Backface Culling, hide markers or adjust marker radius in millimetres.
 - **Tools** — Set each sphere radius independently (5–200 mm by default). Limits and grid spacings live in public/view.js.
 - **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. A single vertex snaps immediately to the nearest grid coordinate on each model axis, even if it started off grid. A group keeps its original spacing and offsets. Only the grab point’s displacement rounds to grid increments, with the same correction applied to every vertex. Vertex rotation remains continuous.
 - **Space** — Reset workspace fits the model in front of your current view in VR. Viewing changes and settings never enter undo history.
 
-The application loads its modules locally. Once loaded, the editor and samples remain usable if USB disconnects. Refresh, file import, export and reloading the page require the server. GET /api/imports returns JSON. GET /api/imports/:filename and POST /api/exports/:filename transfer binary model/gltf-binary. Export requests are limited to 256 MiB. The server accepts only direct GLB names and uses exclusive file creation. It has no geometry processing or persistent sessions.
 
 ## Reusing floating panels
 

@@ -6,7 +6,7 @@ import {MeshData} from './public/mesh.js'
 import {History,query,meshAt} from './public/edit.js'
 import {workspace,manipulate} from './public/view.js'
 import {create} from './server.js'
-import {mkdtemp,realpath,writeFile,readFile,symlink,rm,mkdir} from 'node:fs/promises'
+import {mkdtemp,realpath,writeFile,symlink,rm,mkdir} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 
 const hand=(...vs)=>({pose:new T.Matrix4(),inside:new Set(vs),point:new T.Vector3()})
@@ -104,25 +104,20 @@ test('workspace grip transitions preserve pose and scale around midpoint',()=>{
   assert.equal(workspace.scale.x,2)
   manipulate()
 })
-test('binary files, no traversal or symlink reads, exclusive writes',async t=>{
+test('local development serves static assets only',async t=>{
   const dir=await realpath(await mkdtemp(tmpdir()+'/myron-'))
   await mkdir(dir+'/public')
+  await writeFile(dir+'/public/index.html','Myron')
+  await writeFile(dir+'/private.js','private')
+  await symlink(dir+'/private.js',dir+'/public/link.js')
   const server=await create(dir)
   t.after(async()=>{server.close();await rm(dir,{recursive:true})})
   await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve))
-  const api=(path,opts)=>fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,opts)
-  const body=Buffer.alloc(20)
-  body.write('glTF');body.writeUInt32LE(20,8)
-  await writeFile(dir+'/imports/a.glb',body)
-  await symlink(dir+'/imports/a.glb',dir+'/imports/b.glb')
-  assert.deepEqual(await (await api('imports')).json(),['a.glb'])
-  assert.deepEqual(Buffer.from(await (await api('imports/a.glb')).arrayBuffer()),body)
-  for(const path of ['imports/b.glb','imports/..%2fa.glb']) assert.ok(!(await api(path)).ok)
-  const opts={method:'POST',headers:{'Content-Type':'model/gltf-binary'},body}
-  assert.ok(!(await api('exports/..%2fimports%2fa.glb',opts)).ok)
-  const names=await Promise.all([1,2].map(async()=> (await api('exports/a_edited.glb',opts)).text()))
-  assert.deepEqual(names.sort(),['a_edited.glb','a_edited_1.glb'])
-  for(const file of ['imports/a.glb',...names.map(n=>'exports/'+n)]) assert.deepEqual(await readFile(dir+'/'+file),body)
+  const request=(path,opts)=>fetch('http://127.0.0.1:'+server.address().port+path,opts)
+  assert.equal(await (await request('/')).text(),'Myron')
+  for(const path of ['/link.js','/..%2fprivate.js','/api/imports'])
+    assert.equal((await request(path)).status,404)
+  assert.equal((await request('/api/exports/test.glb',{method:'POST'})).status,404)
 })
 test('simulated XR input freezes capture, blocks held buttons after tracking loss and deselects with B',async t=>{
   t.after(()=>{workspace.visible=true})
@@ -461,7 +456,7 @@ test('shared primitive node scales as one object and markers retain physical siz
   dots.dispose()
 })
 
-test('first tracked view fits the unselected model once and keeps the grid level',async t=>{
+test('each XR session fits the view once and retains objects, selection and history',async t=>{
   const {controls}=await import('./public/input.js')
   const {reset}=await import('./public/view.js')
   const model=await load('Cube'),previous=workspace.clone(false)
@@ -472,9 +467,13 @@ test('first tracked view fits the unselected model once and keeps the grid level
     workspace.copy(previous,false)
     workspace.updateMatrixWorld(true)
   })
-  const app={scene:new T.Scene(),history:new History(),menu:{panel:{},ui:{}},
-    reset(){reset(model.scene,this.viewer)}}
-  const tick=controls(app,{addEventListener(){},getReferenceSpace(){}})
+  const mesh=model.meshes[0],vertex=mesh.vertices[0]
+  const app={scene:new T.Scene(),model,selection:[mesh],history:new History(),
+    menu:{panel:{object:{},removePointer(){}},ui:{}},reset(){reset(model.scene,this.viewer)}}
+  const xr=new T.EventDispatcher()
+  xr.getReferenceSpace=()=>null
+  const tick=controls(app,xr)
+  const controllerObjects=app.scene.children.slice()
   let pose=null
   const frame={session:{inputSources:[],visibilityState:'visible'},getViewerPose:()=>pose}
   tick(frame,.01)
@@ -489,6 +488,22 @@ test('first tracked view fits the unselected model once and keeps the grid level
   viewer.setPosition(4,1.8,0)
   tick(frame,.01)
   close(center(),expected)
-  app.reset()
-  close(center(),new T.Vector3(0,0,-1).applyMatrix4(viewer).add(new T.Vector3(0,-.5,0)))
+  mesh.selectedVertices.add(vertex)
+  const before=mesh.node.position.clone(),after=before.clone().addScalar(.25)
+  mesh.node.position.copy(after)
+  app.history.record({replay(redo){mesh.node.position.copy(redo?after:before)}})
+  for(let i=0;i<3;i++){
+    xr.dispatchEvent({type:'sessionend'})
+    assert.equal(app.viewer,null)
+    assert.equal(app.selection[0],mesh)
+    assert.ok(mesh.selectedVertices.has(vertex))
+    frame.session={inputSources:[],visibilityState:'visible'}
+    tick(frame,.01)
+    assert.deepEqual(app.scene.children,controllerObjects)
+    close(mesh.node.position,after)
+    app.history.apply()
+    close(mesh.node.position,before)
+    app.history.apply(true)
+    close(mesh.node.position,after)
+  }
 })

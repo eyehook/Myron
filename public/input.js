@@ -181,7 +181,6 @@ export function controls(app,xr){
       }catch(error){
         radial.dismiss()
         toggle()
-        ui.setValue('tab','Files')
         app.menu.status(error.message)
       }
     }
@@ -275,6 +274,7 @@ export function controls(app,xr){
     panel.object.visible=open=!open
     ui.update?.('close',{visible:open})
     workspace.visible=!open
+    if(!open) app.menu.status?.('')
     if(open){
       const head=xr.getCamera()
       head.getWorldPosition(panel.object.position)
@@ -291,7 +291,12 @@ export function controls(app,xr){
     radial.close()
     app.viewer=null
     app.history.endGrip()
-    hands.forEach(clear)
+    for(const hand of hands){
+      clear(hand)
+      hand.source=hand.rayPose=hand.gripPose=null
+    }
+    app.previewAxis=null
+    app.menu.status?.('')
     ui.update?.('close',{visible:false})
     panel.object.visible=open=false
     workspace.visible=true
