@@ -9,6 +9,8 @@ A standalone WebXR vertex editor for Meta Quest 3. Edit a static triangle model 
 3. Exit VR before choosing **Save GLB**. Choose a writable folder in the browser picker, then enter a filename. Saving requires browser support for a writable folder picker. Myron suggests `name_edited.glb` for a loaded model and `untitled.glb` for a new scene. Myron reports success after the write completes.
 4. Reenter VR from the same tab to continue editing with the same selection, tools and undo history. Reloading or closing the page releases the scene from memory. Myron warns before replacing a changed scene and requests a browser warning before leaving. The browser can suppress the leave warning.
 
+Each VR entry and **View → Reset** places your eyes 65 cm above and 75 cm in front of the tabletop origin, facing −Z. Head tilt stays natural. Look down to see the grid. If tracking is unavailable or you’re looking straight up or down, face forward and wait for tracking. The workspace starts at 0.25 scale. Models retain their authored size and position, so a large or off-center import may need a workspace grip adjustment.
+
 ## Deploy to GitHub Pages
 
 1. In the GitHub repository, open **Settings → Pages** and select **GitHub Actions** as the source.
@@ -99,7 +101,7 @@ A small empty click with A leaves the selection alone. Losing tracking on the dr
 
 With both controllers tracked, turn your left palm up. Aim the right controller at a menu item. The small selector circle marks where the pointing ray crosses the menu plane. Gold indicates contact. Pull the right trigger once per choice. The purple **Back** circle returns to the previous level.
 
-- **Add** opens Cube, Sphere, Cone, Pyramid, Torus and Icosphere. Choose one to create it at the selector center. Its center snaps to the nearest grid point if snapping is on. The new object becomes active without moving the workspace. Release the trigger to edit it.
+- **Add** opens Cube, Sphere, Cone, Cylinder, Pyramid, Torus and Icosphere. Each new object is centered at the workspace origin (0, 0, 0). The new object becomes active without moving the workspace. Release the trigger to edit it.
 - **Object** appears with a selection. Duplicate and Delete act on the entire selection. Group appears for two or more objects, and Ungroup appears for one group.
 - **Mesh → Symmetry** appears for one individual mesh. Choose Off, X, Y or Z. The outlined plane marks the local symmetry plane. Switching meshes restores each mesh’s choice.
 - **Mesh → Symmetrize** rebuilds one selected mesh. Hover over a direction to see which half survives. For example, **+X to -X** keeps the highlighted positive X side and replaces negative X with its reflection. The plane crosses the local origin. Directions with no usable surface are hidden. Press the trigger to commit, close the ring and enable mirrored editing. Undo restores the previous mesh and symmetry setting in one step.
@@ -108,7 +110,7 @@ With both controllers tracked, turn your left palm up. Aim the right controller 
 - **Transform** always includes Constraint. Choose Free, X, Y, Z, XY, XZ or YZ. Constraints persist across selections and imports. Align appears for two or more objects. Apply Transforms requires a mesh-only selection. Clear Transforms works on any selection.
 - **Tools** selects Vertex Transform, Vertex Select or a Sculpt brush for both hands. Tools → Pin opens just the two vertex tools. Sculpt → Pin opens the brushes and intensity slider.
 - **Snap** switches linear and angular snapping on or off and keeps the ring open. The thumb moves right for on and left for off. This matches the Snap checkbox under Grid.
-- **View** toggles Grid, Wireframe, Vertex Handles and Backface Culling without closing the menu. Backface Culling starts off. Enable it in solid view to hide the backs of faces. Export keeps each material’s original sidedness. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. Reset Workspace restores the initial view and dismisses the ring.
+- **View** toggles Grid, Wireframe, Vertex Handles and Backface Culling without closing the menu. Backface Culling starts off. Enable it in solid view to hide the backs of faces. Export keeps each material’s original sidedness. These controls share their values with Settings. Hiding the grid leaves snapping unchanged. Vertex handles appear only on a single editable mesh. **View → Reset** returns you to the starting position, restores the workspace to its original position, orientation and scale, closes all floating panels and forgets their placement. It dismisses the ring and preserves edits, selections, preferences and undo history.
 - **Settings** opens the editor settings panel. Select **Close Settings** to dismiss it.
 
 Creation, Object commands, transform commands and Settings dismiss the ring. Tool, Constraint and Symmetry choices keep their menus open. Turn your palm away from up, then back up to reopen. Turn your palm away to close the ring. If the left controller is occluded, the ring holds its last position and orientation. The right-hand selector still works for navigation and placement. Losing pointer or headset tracking hides the selector and pauses input until tracking returns. Release any held trigger before pressing again. The ring waits for grabs and the Settings panel to finish. While it is visible, modeling controls are suspended. Release held buttons and center deflected sticks before resuming.
@@ -116,7 +118,7 @@ Creation, Object commands, transform commands and Settings dismiss the ring. Too
 
 ### Floating Tools, Sculpt and Constraint panels
 
-Choose **Tools → Pin**, **Tools → Sculpt → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. All three panels can stay open at once. Each stays in physical space as you move around or change the workspace. Every VR session starts with all panels closed. Each panel opens at its default placement relative to your headset when first pinned. Within a session, closed panels keep their placement until you pin them again. Tool, intensity and constraint values reset on reload.
+Choose **Tools → Pin**, **Tools → Sculpt → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. All three panels can stay open at once. Each stays in physical space as you move around or change the workspace. Every VR session starts with all panels closed. Each panel first opens vertically, 15 cm below and 50 cm in front of your starting eye position. They overlap, so move one aside before pinning another. Within a session, closed panels keep their placement until you pin them again. Tool, intensity and constraint values reset on reload.
 
 - Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same setting. Tool changes wait until active gestures finish.
 - Grip anywhere on the panel, including buttons, edges or the solid back, to move and rotate it. Only the front accepts trigger clicks. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
@@ -184,7 +186,6 @@ Add or release a hand to switch between moving and scaling. Each switch establis
 - **Mesh** — Choose **None** or select the active mesh by number and name. Switch between solid and wireframe, toggle Backface Culling, hide markers or adjust marker radius in millimetres.
 - **Tools** — Set each sphere radius independently (5–200 mm by default). Limits and grid spacings live in public/view.js.
 - **Grid** — Show any combination of XY, XZ and YZ. Set line spacing, half extent from the origin, opacity and major line interval. The outer line falls on the last whole increment. Snap works with the grid hidden. A single vertex snaps immediately to the nearest grid coordinate on each model axis, even if it started off grid. A group keeps its original spacing and offsets. Only the grab point’s displacement rounds to grid increments, with the same correction applied to every vertex. Vertex rotation remains continuous.
-- **Space** — Reset workspace fits the model in front of your current view in VR. Viewing changes and settings never enter undo history.
 
 
 ## Reusing floating panels
@@ -237,13 +238,14 @@ The ring pivots around its bottom point so its center faces the headset. A low w
 
 ## Generated primitives
 
-Defaults in `public/primitives.js` use model units. The local origin is at the bounding box center. Placement converts the selector center through the inverse workspace transform, then optionally rounds all three coordinates to grid increments. Objects align with model axes, with Y up.
+Defaults in `public/primitives.js` use model units. The local origin is at the bounding box center. Add places this center at the workspace origin regardless of Snap or controller position. Objects align with model axes, with Y up.
 
 | Shape | Dimensions and segments | Editable vertices | Triangles |
 | --- | --- | ---: | ---: |
 | Cube | Side 1 | 8 | 12 |
 | Sphere | Radius 0.5, 12 longitudes × 8 latitudes | 86 | 168 |
 | Cone | Radius 0.5, height 1, 12 sides and a base center | 14 | 24 |
+| Cylinder | Radius 0.5, height 1, 12 sides and two cap centers | 26 | 48 |
 | Pyramid | Square base of side 1, height 1 | 5 | 6 |
 | Torus | Major radius 0.35, tube radius 0.15, 16 × 8 segments | 128 | 256 |
 | Icosphere | Radius 0.5, five subdivisions | 10,242 | 20,480 |

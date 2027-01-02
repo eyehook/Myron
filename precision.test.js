@@ -13,7 +13,7 @@ const hand=(...vertices)=>({pose:new T.Matrix4(),inside:new Set(vertices)})
 function fixture(type='Cube'){
   const w=new T.Group(),scene=new T.Group()
   w.add(scene)
-  const mesh=createPrimitive(type,{scene},w,vec(),0)
+  const mesh=createPrimitive(type,{scene})
   scene.add(mesh.node)
   w.updateMatrixWorld(true)
   return {mesh,scene,w,node:mesh.node,h:new History()}
@@ -287,7 +287,7 @@ test('creation undo retains per-object symmetry, pairings and previous selection
   const app={model,history,mesh:previous,refreshMeshes(active){this.mesh=active}}
   setSymmetry(previous,'X')
   const pairs=previous.pairs
-  addPrimitive(app,'Torus',w,vec(),0)
+  addPrimitive(app,'Torus')
   const created=app.mesh
   assert.equal(created.symmetry,'Off')
   setSymmetry(created,'Z')

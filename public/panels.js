@@ -1,11 +1,11 @@
 import * as T from './three/three.module.min.js'
+import {SPAWN_EYE_HEIGHT,PANEL_Z} from './spatial.js'
 import {theme} from './tactile/core.js'
 
 // Dimensions in physical metres. The face normal is local +Z.
 export const panelDefaults={
   width:.26,titleHeight:.047,rowHeight:.048,gap:.006,font:.018,
   depth:.085,thickness:.006,back:.045,edge:.005,hysteresis:.008,
-  side:.29,drop:.19,distance:.48,handClearance:.18,
   pixelsPerMetre:2500
 }
 
@@ -46,21 +46,10 @@ export class FloatingPanel {
     this.localOrigin=new T.Vector3()
     this.mover=null
   }
-  place(head,offHand){
-    const {side,drop,distance,handClearance}=this.config
-    const eye=new T.Vector3().setFromMatrixPosition(head)
-    const forward=new T.Vector3(0,0,-1).transformDirection(head)
-    forward.y=0
-    if(forward.lengthSq()<1e-6) forward.set(0,0,-1)
-    forward.normalize()
-    const right=new T.Vector3(-forward.z,0,forward.x)
-    const p=this.object.position.copy(eye).addScaledVector(forward,distance).addScaledVector(right,side)
-    p.y-=drop
-    if(offHand && p.distanceTo(new T.Vector3().setFromMatrixPosition(offHand))<handClearance){
-      p.addScaledVector(right,-2*side)
-    }
-    eye.y=p.y
-    this.object.lookAt(eye)
+  place(){
+    // PlaneGeometry is centered on the visible face, with its normal along +Z.
+    this.object.position.set(0,SPAWN_EYE_HEIGHT-.15,PANEL_Z)
+    this.object.quaternion.identity()
     this.sync()
   }
   sync(){
@@ -180,17 +169,11 @@ export class PanelManager {
     this.scene.add(panel.object)
     panel.refresh()
   }
-  open(spec,head,offHand){
+  open(spec){
     let panel=this.cache.get(spec.id)
     if(!panel){
       panel=new FloatingPanel(spec)
-      panel.place(head,offHand)
-      // Hand clearance can put two newly pinned palettes on the same side.
-      if(offHand) for(const other of this.opened.values()){
-        if(other.object.position.distanceTo(panel.object.position)>.24) continue
-        panel.object.position.y=other.object.position.y+(panel.height+other.height)/2+.025
-        panel.sync()
-      }
+      panel.place()
       this.cache.set(spec.id,panel)
     }
     if(!this.opened.has(spec.id)) this.attach(panel)
@@ -300,6 +283,10 @@ export class PanelManager {
   }
   refresh(){
     for(const panel of this.opened.values()) panel.refresh()
+  }
+  reset(){
+    for(const panel of this.opened.values()) this.close(panel)
+    for(const panel of this.cache.values()) panel.place()
   }
   endSession(){
     this.dispose()

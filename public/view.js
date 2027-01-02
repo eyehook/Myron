@@ -30,24 +30,10 @@ export function rebuild(){
     grid.add(line)
   }
 }
-export function reset(model,viewer){
-  // Measure in model space even after a previous workspace gesture.
+export function reset(){
   workspace.position.setScalar(0)
   workspace.quaternion.identity()
-  workspace.scale.setScalar(1)
-  workspace.updateMatrixWorld(true)
-  const box=new T.Box3().setFromObject(model)
-  const size=box.getSize(new T.Vector3())
-  const scale=T.MathUtils.clamp(.45/(Math.max(...size.toArray())||1),.000001,1e6)
-  const target=new T.Vector3(0,1.28,-.58)
-  if(viewer){
-    target.set(0,0,-1).applyMatrix4(viewer)
-    target.y-=.5
-    // Face the viewer horizontally while keeping the modeling grid level.
-    workspace.rotation.y=Math.atan2(viewer.elements[8],viewer.elements[10])
-  }
-  workspace.scale.setScalar(scale)
-  box.getCenter(workspace.position).multiplyScalar(-scale).applyQuaternion(workspace.quaternion).add(target)
+  workspace.scale.setScalar(.25)
   workspace.updateMatrixWorld(true)
   baseline=null
 }

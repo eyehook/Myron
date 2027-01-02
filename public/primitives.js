@@ -1,11 +1,11 @@
 import * as T from './three/three.module.min.js'
 import {MeshData} from './mesh.js'
-import {snap} from './edit.js'
 
 export const primitives={
   Cube:{size:1},
   Sphere:{radius:.5,columns:12,rows:8},
   Cone:{radius:.5,height:1,segments:12},
+  Cylinder:{radius:.5,height:1,segments:12},
   Pyramid:{size:1,height:1},
   Torus:{radius:.35,tube:.15,columns:16,rows:8},
   Icosphere:{radius:.5,level:5}
@@ -84,19 +84,28 @@ function geometry(type){
         indices.push(slots.get(key))
       })
     }
-  }else if(type==='Cone'){
+  }else if(type==='Cone'||type==='Cylinder'){
     const {segments:n,radius:r,height:h}=p
-    const apex=point(0,h/2,0),center=point(0,-h/2,0)
+    const top=point(0,h/2,0),center=point(0,-h/2,0)
     const down=new T.Vector3(0,-1,0),base=slot(center,.5,.5,down),rim=[],corners=[]
+    const cylinder=type==='Cylinder',upper=[],lid=[]
+    const up=new T.Vector3(0,1,0),cap=cylinder?slot(top,.5,.5,up):null
     for(let i=0;i<n;i++){
       const angle=2*Math.PI*i/n,x=Math.sin(angle),z=Math.cos(angle)
       const id=point(r*x,-h/2,r*z)
       corners.push(id)
       rim.push(slot(id,(x+1)/2,(z+1)/2,down))
+      if(cylinder){
+        upper.push(point(r*x,h/2,r*z))
+        lid.push(slot(upper[i],(x+1)/2,(1-z)/2,up))
+      }
     }
     for(let i=0;i<n;i++){
       const j=(i+1)%n
-      face(corners[i],corners[j],apex)
+      if(cylinder){
+        face(corners[i],corners[j],upper[j],upper[i])
+        indices.push(cap,lid[i],lid[j])
+      }else face(corners[i],corners[j],top)
       indices.push(base,rim[j],rim[i])
     }
   }else{
@@ -138,23 +147,20 @@ function geometry(type){
   return {g,ids}
 }
 
-export function createPrimitive(type,model,workspace,tip,step){
-  const center=workspace.worldToLocal(tip.clone())
-  if(step) snap(center,step)
+export function createPrimitive(type,model){
   const {g,ids}=geometry(type)
   const node=new T.Mesh(g,new T.MeshStandardMaterial({color:0xbac2cb,side:T.DoubleSide}))
   node.name=type
   for(let i=1;model.scene.getObjectByName(node.name);i++) node.name=type+'.'+String(i).padStart(3,'0')
-  node.position.copy(center)
   return new MeshData([node],node,ids)
 }
 
 // Undo runs after all later edits have been reversed. Keep the actual mesh
 // detached for redo so its topology, material and vertex references survive.
-export function addPrimitive(app,type,workspace,tip,step){
+export function addPrimitive(app,type){
   const {model}=app
   const previous=app.selection??app.mesh
-  const created=createPrimitive(type,model,workspace,tip,step)
+  const created=createPrimitive(type,model)
   const {scene,meshes}=model
   function setPresent(present){
     if(present){

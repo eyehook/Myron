@@ -3,7 +3,7 @@ import {UIModel,XRRenderer} from './tactile/index.js'
 import {steps,settings,limits,rebuild,grid} from './view.js'
 
 export function menu(app){
-  const tabs=['Mesh','Tools','Grid','Workspace']
+  const tabs=['Mesh','Tools','Grid']
   const button=(id,label,onActivate)=>({id,label,type:'button',onActivate})
   const label=(id,label)=>({id,label,type:'label'})
   const section=(id,...children)=>({id,type:'stack',alignX:'stretch',padding:0,visible:id==='Mesh',children})
@@ -18,7 +18,7 @@ export function menu(app){
   const mm={min:limits[0],max:limits[1],step:1}
   const short=s=>s.length>39?s.slice(0,18)+'…'+s.slice(-18):s
   const ui=new UIModel({id:'root',type:'panel',width:520,label:'MYRON '+document.querySelector('#version').textContent,alignX:'stretch',children:[
-    {id:'tab',type:'radio',direction:'horizontal',options:tabs.map(value=>({value,label:value==='Workspace'?'Space':value})),value:'Mesh',
+    {id:'tab',type:'radio',direction:'horizontal',options:tabs.map(value=>({value,label:value})),value:'Mesh',
       onChange:tab=>tabs.forEach(id=>ui.update(id,{visible:id===tab}))},
     section('Mesh',
       {id:'active',type:'slider',label:'Active',values:[-1,0],value:-1,format:i=>i<0?'None':short(app.names?.[i]||'Mesh'),onChange:i=>app.activate(i)},
@@ -29,7 +29,6 @@ export function menu(app){
       setting('opacity','Opacity',{min:0,max:1,step:.05}),setting('major','Major interval',{min:2,max:20,step:1}),
       ...['XY','XZ','YZ'].map(id=>setting(id,id+' plane')),setting('snap','Snap'),
       setting('angular','Angular Snap',{values:[0,15,30,45],format:v=>v+'°'})),
-    section('Workspace',button('reset','Reset workspace',()=>{if(!app.history.locked) app.reset()})),
     label('current','Untitled'),{...label('status',''),visible:false},{...button('close','Close Settings',()=>app.menu.close()),visible:false}
   ]})
   const panel=new XRRenderer(ui,T)

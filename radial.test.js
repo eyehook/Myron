@@ -280,7 +280,7 @@ test('external toggles change cached graphics and dismiss requires palm reset',(
 
 test('XR Add, Snap, Settings route through existing model, controls and history',async t=>{
   assert.deepEqual(radialItems.map(i=>i.label),['Add','Object','Mesh','Transform','Tools','Snap','View','Settings'])
-  assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Pyramid','Torus','Icosphere'])
+  assert.deepEqual(radialItems[0].children.map(i=>i.label),['Cube','Sphere','Cone','Cylinder','Pyramid','Torus','Icosphere'])
   const model=await load('Empty'),history=new History()
   workspace.add(model.scene)
   const previous={...settings}
@@ -335,8 +335,8 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
     assert.equal(settings[id],!before)
     click(x,y)
   }
-  click(-.1094,.2735) // Reset Workspace
-  assert.equal(resets,2) // initial viewer pose and the action
+  click(-.1094,.2735) // Reset
+  assert.equal(resets,1)
   assert.ok(step(true).group.visible)
   assert.equal(history.past.length,0)
   left.gripSpace.identity()
@@ -348,7 +348,7 @@ test('XR Add, Snap, Settings route through existing model, controls and history'
   click(.012,.353) // tip inside Cube, off center
   app.selection=[app.mesh]
   assert.equal(app.mesh.node.name,'Cube')
-  near(app.mesh.node.position,vec(0,.4,0))
+  near(app.mesh.node.position,vec())
   assert.ok(step(true).group.visible)
   assert.ok(!history.locked)
   assert.equal(history.past.length,1)
@@ -733,7 +733,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
     const sub=label=>root.find(item=>item.label===label).children
     const any=selection.length>0,multi=selection.length>1,single=any&&!multi&&!app.mesh.isGroup
     assert.deepEqual(labels(root),['Add',...any?['Object']:[],...single?['Mesh']:[],'Transform','Tools','Snap','View','Settings'])
-    assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Pyramid','Torus','Icosphere'])
+    assert.deepEqual(labels(sub('Add')),['Cube','Sphere','Cone','Cylinder','Pyramid','Torus','Icosphere'])
     if(any) assert.deepEqual(labels(sub('Object')),['Duplicate','Delete',...multi?['Group']:single?[]:['Ungroup']])
     if(single){
       assert.deepEqual(labels(sub('Mesh')),['Symmetry','Symmetrize'])
@@ -744,7 +744,7 @@ test('ordinary menu exposes the complete hierarchy for all six selection context
       ...any&&!selection.includes(group)?['Apply Transforms']:[],...any?['Clear Transforms']:[]])
     assert.deepEqual(labels(transform[0].children),['Free','X','Y','Z','XY','XZ','YZ','Pin'])
     if(multi) assert.deepEqual(labels(transform[1].children),['X','Y','Z'])
-    assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Backface Culling','Reset Workspace'])
+    assert.deepEqual(labels(sub('View')),['Grid','Wireframe','Vertex Handles','Backface Culling','Reset'])
     assert.equal(root.find(item=>item.label==='Snap').toggle,'snap')
     assert.equal(root.at(-1).action,'settings')
   }

@@ -7,10 +7,10 @@ import {load} from './public/files.js'
 
 const vec=(...args)=>new T.Vector3(...args)
 const near=(a,b)=>assert.ok(a.distanceTo(b)<1e-6)
-const counts={Cube:[8,12],Sphere:[86,168],Cone:[14,24],Pyramid:[5,6],Torus:[128,256]}
+const counts={Cube:[8,12],Sphere:[86,168],Cone:[14,24],Cylinder:[26,48],Pyramid:[5,6],Torus:[128,256]}
 for(const [type,[vertices,faces]] of Object.entries(counts)){
   test(type+' has closed oriented topology and editable UV splits',async()=>{
-    const mesh=createPrimitive(type,await load('Empty'),new T.Group(),vec(),0)
+    const mesh=createPrimitive(type,await load('Empty'))
     const g=mesh.node.geometry
     assert.equal(mesh.vertices.length,vertices)
     assert.equal(mesh.triangles.length,faces)
@@ -48,11 +48,11 @@ test('placement, mixed history, identity, previous selection and discarded redo 
   w.position.set(5,3,2)
   w.rotation.z=.7
   w.scale.setScalar(2.5)
-  const p=vec(.14,.18,-.29),tip=w.localToWorld(p.clone())
-  addPrimitive(app,'Cube',w,tip,.1)
+  addPrimitive(app,'Cube')
   const created=app.mesh,node=created.node,v=created.vertices[0],start=v.p.clone()
   assert.equal(node.name,'Cube.001')
-  near(node.position,vec(.1,.2,-.3))
+  near(node.position,vec())
+  near(node.getWorldPosition(vec()),w.position)
   assert.equal(node.quaternion.w,1)
   const a={position:vec()},b={position:vec(1)}
   history.beginGrip(created)
@@ -80,7 +80,8 @@ test('placement, mixed history, identity, previous selection and discarded redo 
   assert.equal(app.mesh,created)
   assert.equal(app.mesh.vertices[0],v)
   near(v.p,start)
-  near(node.position,vec(.1,.2,-.3))
+  near(node.position,vec())
+  near(node.getWorldPosition(vec()),w.position)
   near(node.scale,vec(1,1,1))
   for(let i=0;i<3;i++) history.apply(true)
   near(node.position,moved)
@@ -89,8 +90,8 @@ test('placement, mixed history, identity, previous selection and discarded redo 
   for(let i=0;i<4;i++) history.apply()
   let disposed=0
   for(const resource of [node.geometry,node.material]) resource.addEventListener('dispose',()=>disposed++)
-  addPrimitive(app,'Pyramid',w,tip,0)
-  near(app.mesh.node.position,p)
+  addPrimitive(app,'Pyramid')
+  near(app.mesh.node.position,vec())
   assert.equal(disposed,2)
   assert.equal(history.future.length,0)
   assert.equal(model.meshes.length,2)

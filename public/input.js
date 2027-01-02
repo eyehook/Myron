@@ -55,7 +55,7 @@ export const radialItems=[
     {label:'Wireframe',toggle:'wire'},
     {label:'Vertex Handles',toggle:'markers'},
     {label:'Backface Culling',toggle:'cull'},
-    {label:'Reset Workspace',action:'reset'}
+    {label:'Reset',action:'reset'}
   ]},
   {label:'Settings',action:'settings'}
 ]
@@ -134,22 +134,22 @@ export function controls(app,xr){
     activate:item=>onOption('constraint',item.value)
   }
   const toolsPanel={
-    id:'tools',title:'Tools',config:{side:-.29},
+    id:'tools',title:'Tools',
     rows:toolOptions.map(value=>[{label:value,value}]),
     enabled:()=>!app.history.locked && !app.busy,
     selected:item=>settings.tool===item.value,
     activate:item=>onOption('tool',item.value)
   }
   const sculptPanel={
-    ...toolsPanel,id:'sculpt',title:'Sculpt',config:{side:0,drop:.35},
+    ...toolsPanel,id:'sculpt',title:'Sculpt',
     rows:[...brushes.map(value=>[{label:value,value}]),[{label:'Intensity',slider:()=>settings.intensity,
       adjust:value=>{settings.intensity=value}}]]
   }
   function pin(spec){
-    panels.open(spec,viewer,left.gripPose??left.rayPose)
+    panels.open(spec)
   }
   let direction=null,hoveredAxis=null,previewSelection=null
-  const radial=new RadialMenu(app.scene,radialItems,(id,tip)=>{
+  const radial=new RadialMenu(app.scene,radialItems,id=>{
     if(app.history.alignment){
       if(id==='exit') finishAlignment(false)
       else app.history.alignment.all(id)
@@ -174,7 +174,7 @@ export function controls(app,xr){
           radial.setItems(['Min','Center','Max'].map((label,action)=>({label,action})),{
             title:'Align '+axis,titleColor:guideStyle.colors[axis],center:{label:'Exit',action:'exit'}
           })
-        }else if(Object.hasOwn(primitives,id)) addPrimitive(app,id,workspace,tip,settings.snap?settings.step:0)
+        }else if(Object.hasOwn(primitives,id)) addPrimitive(app,id)
         else operate(app,id)
         radial.dismiss()
       }catch(error){
@@ -292,6 +292,7 @@ export function controls(app,xr){
     app.history.endGrip()
     for(const hand of hands){
       clear(hand)
+      hand.waitAxis=true
       hand.source=hand.rayPose=hand.gripPose=null
     }
     app.previewAxis=null
@@ -311,11 +312,7 @@ export function controls(app,xr){
     if(open) panel.tick(dt)
     const tracking=frame.getViewerPose(ref)
     const head=tracking?.transform && validPose(tracking) && frame.session.visibilityState==='visible'
-    if(head){
-      const firstPose=!app.viewer
-      app.viewer=viewer.fromArray(tracking.transform.matrix)
-      if(firstPose) app.reset()
-    }
+    if(head) app.viewer=viewer.fromArray(tracking.transform.matrix)
     for(const h of hands){
       h.rayPose=h.gripPose=null
       let source

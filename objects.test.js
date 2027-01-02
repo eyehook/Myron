@@ -63,7 +63,9 @@ function nested(){
 test('each primitive duplicates independently with its original slot mapping and pair map',async()=>{
   for(const type of Object.keys(primitives)){
     const app=host(await load('Empty'))
-    addPrimitive(app,type,app.workspace,v(1,2,3),0)
+    addPrimitive(app,type)
+    app.mesh.node.position.set(1,2,3)
+    app.mesh.node.updateMatrix()
     const original=app.mesh
     setSymmetry(original,'X')
     original.vertices[0].p.z+=.12
@@ -233,7 +235,9 @@ test('identity, singular and busy operations leave history intact',async()=>{
 
 test('creation, mirrored edit, duplicate, grips, Apply, edit, Delete and full replay',async()=>{
   const app=host(await load('Empty')),h=app.history,w=app.workspace
-  addPrimitive(app,'Cube',w,v(1,0,0),0)
+  addPrimitive(app,'Cube')
+  app.mesh.node.position.set(1,0,0)
+  app.mesh.node.updateMatrix()
   const original=app.mesh
   setSymmetry(original,'X')
   edit(app)

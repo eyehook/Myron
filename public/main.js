@@ -1,3 +1,4 @@
+import {spatialSession} from './spatial.js'
 import {brushes} from './sculpt.js'
 import {MaskDisplay} from './mask.js'
 import {displaySurfaces} from './materials.js'
@@ -43,7 +44,7 @@ const app={scene,selection:[],history:new History(),
     this.name=name
     this.history=new History()
     workspace.add(model.scene)
-    this.reset()
+    reset()
     this.refreshMeshes()
   },
   refreshMeshes(active){
@@ -54,7 +55,6 @@ const app={scene,selection:[],history:new History(),
     this.setSelection([active].flat().filter(m=>live.has(m)))
     this.display()
   },
-  reset(){reset(this.model.scene,this.viewer)},
   activate(i,toggle=false){
     this.setSelection(select(this.selection,this.model.meshes[i],toggle))
   },
@@ -90,6 +90,7 @@ app.install({scene:new T.Group(),meshes:[]},'Untitled')
 const mask=new MaskDisplay()
 const precisionGuides=guides(workspace)
 const input=controls(app,renderer.xr)
+const ready=spatialSession(renderer.xr,app)
 const vr=document.querySelector('#vr')
 const loadButton=document.querySelector('#load')
 const filePicker=document.querySelector('#file')
@@ -202,7 +203,7 @@ if(!navigator.xr) vr.textContent='WebXR unavailable'
 
 let last=0
 renderer.setAnimationLoop((now,frame)=>{
-  if(!frame) return
+  if(!frame || !ready(frame)) return
   workspace.updateMatrixWorld()
   const hands=input(frame,Math.min(.05,(now-last)/1000))
   last=now

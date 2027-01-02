@@ -351,7 +351,9 @@ test('Tools shares radial and panel choices, updates both brushes and locks duri
   choose(3,4);down()
   const tools=app.panels.opened.get('tools')
   assert.equal(app.panels.opened.size,2)
-  assert.ok(!tools.object.position.equals(panel.object.position))
+  same(tools.object.matrix,panel.object.matrix)
+  panel.object.position.x+=.4
+  panel.sync()
   const item=radialItems.find(i=>i.label==='Tools').children.at(-1)
   assert.equal(available(app,item),false)
   assert.deepEqual(tools.controls.slice(1).map(item=>item.label),['Vertex Transform','Vertex Select'])
@@ -474,6 +476,12 @@ test('XR reentry starts closed and forgets both open and closed panel placements
   app.panels.close(tools)
   same(app.panels.open(tools.spec,mat()).object.matrix,moved)
   app.panels.close(tools)
+  app.panels.reset()
+  assert.equal(app.panels.opened.size,0)
+  assert.equal(app.panels.owners.size,0)
+  for(const {spec} of [panel,tools]){
+    same(app.panels.open(spec).object.matrix,mat().setPosition(0,.5,.25))
+  }
   end()
   step()
   assert.equal(app.panels.opened.size,0)
@@ -516,6 +524,8 @@ test('Sculpt pin shares radio state, captures intensity drag and locks strokes t
   up();choose(4,8);choose(2,4);choose(3,4);down()
   const panel=app.panels.opened.get('sculpt')
   assert.ok(panel)
+  panel.object.position.x+=.4
+  panel.sync()
   assert.equal(available(app,radialItems[4].children[2].children.at(-1)),false)
   const touch=(i,x=0)=>{
     r.targetRaySpace.identity().setPosition(v(x,panel.controls[i].y,.03).applyMatrix4(panel.object.matrix).add(v(0,0,.065)))

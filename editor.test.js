@@ -456,9 +456,8 @@ test('shared primitive node scales as one object and markers retain physical siz
   dots.dispose()
 })
 
-test('each XR session fits the view once and retains objects, selection and history',async t=>{
+test('spawn and repeated Reset align tracking and retain objects, selection and history',async t=>{
   const {controls}=await import('./public/input.js')
-  const {reset}=await import('./public/view.js')
   const model=await load('Cube'),previous=workspace.clone(false)
   workspace.add(model.scene)
   model.scene.position.set(2,-3,4)
@@ -469,36 +468,76 @@ test('each XR session fits the view once and retains objects, selection and hist
   })
   const mesh=model.meshes[0],vertex=mesh.vertices[0]
   const app={scene:new T.Scene(),model,selection:[mesh],history:new History(),
-    menu:{panel:{object:{},removePointer(){}},ui:{}},reset(){reset(model.scene,this.viewer)}}
+    menu:{panel:{object:{},removePointer(){}},ui:{}}}
   const xr=new T.EventDispatcher()
-  xr.getReferenceSpace=()=>null
+  const {spatialSession}=await import('./public/spatial.js')
+  globalThis.XRRigidTransform=class extends T.Matrix4 {
+    constructor(p,q){super();this.makeRotationFromQuaternion(q).setPosition(p)}
+  }
+  t.after(()=>{delete globalThis.XRRigidTransform})
+  let adjusted,base,viewer
+  xr.getReferenceSpace=()=>adjusted??base
+  xr.setReferenceSpace=space=>{adjusted=space}
   const tick=controls(app,xr)
+  const ready=spatialSession(xr,app)
   const controllerObjects=app.scene.children.slice()
-  let pose=null
-  const frame={session:{inputSources:[],visibilityState:'visible'},getViewerPose:()=>pose}
-  tick(frame,.01)
-  const viewer=new T.Matrix4().makeRotationFromEuler(new T.Euler(-.3,1.2,.1,'YXZ')).setPosition(3,1.1,-2)
-  pose={transform:{matrix:viewer.elements}}
-  tick(frame,.01)
-  const center=()=>new T.Box3().setFromObject(model.scene).getCenter(new T.Vector3())
-  const expected=new T.Vector3(0,0,-1).applyMatrix4(viewer).add(new T.Vector3(0,-.5,0))
-  close(center(),expected)
-  close(new T.Vector3(0,1,0).applyQuaternion(workspace.quaternion),new T.Vector3(0,1,0))
-  assert.equal(workspace.scale.x,.45)
-  viewer.setPosition(4,1.8,0)
-  tick(frame,.01)
-  close(center(),expected)
+  const frame={getViewerPose(space){
+    if(!viewer) return null
+    const pose=space===base?viewer:space.clone().invert().multiply(viewer)
+    return {transform:{matrix:pose.elements}}
+  }}
+  frame.getPose=(ray,space)=>{
+    assert.equal(space,adjusted)
+    return {transform:{matrix:space.clone().invert().multiply(viewer).multiply(ray).elements}}
+  }
+  const inputSources=['left','right'].map((handedness,i)=>({
+    handedness,gamepad:{buttons:[],axes:[]},targetRaySpace:new T.Matrix4().makeTranslation(i-.5,-.2,-.3)
+  }))
+  function enter(){
+    base={getOffsetReferenceSpace:origin=>origin}
+    frame.session={inputSources,visibilityState:'visible'}
+    xr.dispatchEvent({type:'sessionstart'})
+  }
+  function checkSpawn(yaw,height){
+    viewer=new T.Matrix4().makeRotationFromEuler(new T.Euler(-.3,yaw,.1,'YXZ')).setPosition(3,height,-2)
+    assert.equal(ready(frame),false)
+    assert.deepEqual(workspace.matrix,new T.Matrix4().makeScale(.25,.25,.25))
+    assert.equal(ready(frame),true)
+    const hands=tick(frame,.01)
+    const expected=new T.Matrix4().makeRotationFromEuler(new T.Euler(-.3,0,.1,'YXZ')).setPosition(0,.65,.75)
+    assert.ok(app.viewer.elements.every((x,i)=>Math.abs(x-expected.elements[i])<1e-6))
+    hands.forEach((h,i)=>close(h.point,new T.Vector3(i-.5,-.2,-.365).applyMatrix4(expected)))
+    viewer.elements[12]+=.3
+    assert.ok(ready(frame))
+    tick(frame,.01)
+    assert.ok(Math.abs(new T.Vector3().setFromMatrixPosition(app.viewer).distanceTo(new T.Vector3(0,.65,.75))-.3)<1e-6)
+  }
+  enter()
+  assert.equal(ready(frame),false)
+  checkSpawn(1.2,1.1)
   mesh.selectedVertices.add(vertex)
   const before=mesh.node.position.clone(),after=before.clone().addScalar(.25)
   mesh.node.position.copy(after)
   app.history.record({replay(redo){mesh.node.position.copy(redo?after:before)}})
   for(let i=0;i<3;i++){
+    app.history.apply()
+    workspace.position.set(1,2,3)
+    workspace.scale.setScalar(4)
+    workspace.rotation.y=.9
+    app.reset()
+    viewer=new T.Matrix4().makeRotationX(Math.PI/2)
+    assert.equal(ready(frame),false)
+    assert.equal(workspace.scale.x,4)
+    checkSpawn(i+Math.PI,1.85)
+    close(mesh.node.position,before)
+    app.history.apply(true)
+    close(mesh.node.position,after)
     xr.dispatchEvent({type:'sessionend'})
     assert.equal(app.viewer,null)
     assert.equal(app.selection[0],mesh)
     assert.ok(mesh.selectedVertices.has(vertex))
-    frame.session={inputSources:[],visibilityState:'visible'}
-    tick(frame,.01)
+    enter()
+    checkSpawn(-i,1.1)
     assert.deepEqual(app.scene.children,controllerObjects)
     close(mesh.node.position,after)
     app.history.apply()

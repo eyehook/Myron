@@ -195,7 +195,7 @@ test('nested commands preserve order, identities, descendants and independent ge
     near(c.getWorldPosition(v()),world)
     h.apply(true)
     assert.deepEqual(app.selection,result)
-    addPrimitive(app,'Cube',app.w,v(),0)
+    addPrimitive(app,'Cube')
     assert.equal(app.selection.length,1)
     h.apply()
     assert.deepEqual(app.selection,result)

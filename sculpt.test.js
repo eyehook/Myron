@@ -17,7 +17,7 @@ globalThis.FileReader=class{
 
 test('level five Icosphere is closed, connected, outward, smooth and paired, including after GLB sculpt export',async()=>{
   const model=await load('Empty'),w=model.scene
-  const mesh=createPrimitive('Icosphere',model,w,vec(),0)
+  const mesh=createPrimitive('Icosphere',model)
   w.add(mesh.node)
   const {vertices,triangles,edges}=mesh,g=mesh.node.geometry
   assert.equal(vertices.length,10242)
