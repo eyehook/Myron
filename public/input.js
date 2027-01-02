@@ -145,7 +145,6 @@ export function controls(app,xr){
     rows:[...brushes.map(value=>[{label:value,value}]),[{label:'Intensity',slider:()=>settings.intensity,
       adjust:value=>{settings.intensity=value}}]]
   }
-  const panelSpecs=[constraintPanel,toolsPanel,sculptPanel]
   function pin(spec){
     panels.open(spec,viewer,left.gripPose??left.rayPose)
   }
@@ -315,10 +314,7 @@ export function controls(app,xr){
     if(head){
       const firstPose=!app.viewer
       app.viewer=viewer.fromArray(tracking.transform.matrix)
-      if(firstPose){
-        app.reset()
-        panels.restore(panelSpecs,viewer)
-      }
+      if(firstPose) app.reset()
     }
     for(const h of hands){
       h.rayPose=h.gripPose=null

@@ -116,7 +116,7 @@ Creation, Object commands, transform commands and Settings dismiss the ring. Too
 
 ### Floating Tools, Sculpt and Constraint panels
 
-Choose **Tools → Pin**, **Tools → Sculpt → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. All three panels can stay open at once. Each stays in physical space as you move around or change the workspace. The browser remembers which panels were open. Each VR session resets panel positions and orientations relative to your starting headset position and horizontal heading. Within a session, closed panels keep their placement until you pin them again. Tool, intensity and constraint values reset on reload.
+Choose **Tools → Pin**, **Tools → Sculpt → Pin** or **Transform → Constraint → Pin**. Lower your palm after the menu closes. All three panels can stay open at once. Each stays in physical space as you move around or change the workspace. Every VR session starts with all panels closed. Each panel opens at its default placement relative to your headset when first pinned. Within a session, closed panels keep their placement until you pin them again. Tool, intensity and constraint values reset on reload.
 
 - Bring either controller’s sphere center within 8.5 cm of the front of the panel. A cone replaces the sphere. Place its tip over a button and pull the trigger once. A gold outline shows hover and a checkmark identifies the current option. Both the panel and the radial menu change the same setting. Tool changes wait until active gestures finish.
 - Grip anywhere on the panel, including buttons, edges or the solid back, to move and rotate it. Only the front accepts trigger clicks. Release to leave it in place. Click **×** to close it. Pin reappears in the submenu after closing.
@@ -191,7 +191,7 @@ Add or release a hand to switch between moving and scaling. Each switch establis
 
 `public/panels.js` exports `PanelManager` and `FloatingPanel`. Supply a scene outside the workspace and open a specification with a stable id, title, rows of labeled controls, selectable state and activation callbacks. The host can supply an availability callback and override `panelDefaults` in metres. `public/input.js` supplies the Tools, Sculpt and Constraint layouts and resolves both hands before reading the global modifier.
 
-The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. Register each panel in `panelSpecs` for restoration on the first tracked XR pose. Opening and closing save only panel visibility under `myron.panelLayout.v2`. Session end detaches the panels and page teardown disposes their resources.
+The panel uses the bundled Tactile theme. Its flat canvas texture updates on hover, selection or availability changes. Containment and control tests use the controller tip in panel coordinates. A cached inverse transform and 8 mm exit margin keep targeting independent of the displayed pointer. Overlapping panels retain their current owner first, then use nearest surface and opening order. Ending VR disposes all panels and clears their placements. No panel state is saved in browser storage.
 
 ## Reusing the radial menu
 

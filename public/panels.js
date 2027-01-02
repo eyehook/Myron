@@ -168,53 +168,12 @@ export class FloatingPanel {
   }
 }
 
-export const panelLayoutKey='myron.panelLayout.v2'
-
-function entryFrame(head){
-  const back=new T.Vector3().setFromMatrixColumn(head,2)
-  back.y=0
-  if(back.lengthSq()<1e-6){
-    const right=new T.Vector3().setFromMatrixColumn(head,0)
-    back.set(-right.z,0,right.x)
-  }
-  return new T.Matrix4().makeRotationY(Math.atan2(back.x,back.z))
-    .setPosition(new T.Vector3().setFromMatrixPosition(head))
-}
-
 export class PanelManager {
   constructor(scene){
     this.scene=scene
     this.cache=new Map()
     this.opened=new Map()
     this.owners=new Map()
-    this.visibleIds=new Set()
-  }
-  restore(specs,head=new T.Matrix4()){
-    if(!this.loaded){
-      this.loaded=true
-      try{
-        const storage=globalThis.localStorage
-        const saved=JSON.parse(storage?.getItem(panelLayoutKey)??storage?.getItem('myron.panelLayout.v1')??'null')
-        if(Array.isArray(saved)) for(const {id} of specs){
-          if(saved.some(entry=>entry?.id===id && entry.open===true)) this.visibleIds.add(id)
-        }
-      }catch{return}
-    }
-    const frame=entryFrame(head)
-    for(const spec of specs){
-      const visible=this.visibleIds.has(spec.id)
-      if(!visible && !this.cache.has(spec.id)) continue
-      const panel=this.cache.get(spec.id)??new FloatingPanel(spec)
-      this.cache.set(spec.id,panel)
-      panel.place(frame)
-      if(visible) this.attach(panel)
-    }
-  }
-  saveVisibility(){
-    this.visibleIds=new Set(this.opened.keys())
-    const entries=[...this.visibleIds].map(id=>({id,open:true}))
-    try{globalThis.localStorage?.setItem(panelLayoutKey,JSON.stringify(entries))}
-    catch{ /* Keep visibility in memory when storage is unavailable. */ }
   }
   attach(panel){
     this.opened.set(panel.id,panel)
@@ -234,10 +193,7 @@ export class PanelManager {
       }
       this.cache.set(spec.id,panel)
     }
-    if(!this.opened.has(spec.id)){
-      this.attach(panel)
-      this.saveVisibility()
-    }
+    if(!this.opened.has(spec.id)) this.attach(panel)
     return panel
   }
   close(panel){
@@ -249,7 +205,6 @@ export class PanelManager {
     this.opened.delete(panel.id)
     panel.object.removeFromParent()
     this.clearHover(panel)
-    this.saveVisibility()
   }
   finishMove(panel){
     panel.mover=null
@@ -347,13 +302,11 @@ export class PanelManager {
     for(const panel of this.opened.values()) panel.refresh()
   }
   endSession(){
-    // Detaching the XR scene is not a user request to close the panels.
-    this.suspend()
-    for(const panel of this.opened.values()) panel.object.removeFromParent()
-    this.opened.clear()
+    this.dispose()
   }
   dispose(){
-    this.endSession()
+    this.suspend()
+    this.opened.clear()
     for(const panel of this.cache.values()) panel.dispose()
     this.cache.clear()
   }

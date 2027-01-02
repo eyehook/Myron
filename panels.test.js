@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from './public/three/three.module.min.js'
-import {PanelManager,panelLayoutKey} from './public/panels.js'
+import {PanelManager} from './public/panels.js'
 import {controls,available,radialItems} from './public/input.js'
 import {History} from './public/edit.js'
 import {load,encode} from './public/files.js'
@@ -447,25 +447,17 @@ test('Mesh Vertices commits with either tool, dismisses until palm reset and req
   assert.equal(settings.tool,'Vertex Transform')
 })
 
-function storageFixture(t){
+test('XR reentry starts closed and forgets both open and closed panel placements',async t=>{
   const previous=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
-  const storage={raw:null,writes:0,
-    getItem(key){if(key==='myron.panelLayout.v1') return this.legacy??null;assert.equal(key,panelLayoutKey);return this.raw},
-    setItem(key,value){assert.equal(key,panelLayoutKey);this.raw=value;this.writes++}}
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:storage})
+  let accesses=0
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){accesses++}})
   t.after(()=>{
     if(previous) Object.defineProperty(globalThis,'localStorage',previous)
     else delete globalThis.localStorage
   })
-  return storage
-}
-
-test('XR reentry resets moved panels and stores only visibility',async t=>{
-  const storage=storageFixture(t)
   const {app,panel,l,r,button,step,up,down,choose,end}=await fixture(t)
   down();up();choose(4,8);choose(3,4);down()
   const tools=app.panels.opened.get('tools')
-  assert.equal(storage.writes,2)
   for(const [i,p] of [panel,tools].entries()){
     const hand=i?r:l
     const target=v(0,0,.02).applyMatrix4(p.object.matrix).add(v(0,0,.065))
@@ -478,71 +470,21 @@ test('XR reentry resets moved panels and stores only visibility',async t=>{
     }
     button(hand,1,false)
   }
-  assert.equal(storage.writes,2)
-  assert.deepEqual(JSON.parse(storage.raw),[{id:'constraint',open:true},{id:'tools',open:true}])
   const moved=tools.object.matrix.clone()
   app.panels.close(tools)
   same(app.panels.open(tools.spec,mat()).object.matrix,moved)
   app.panels.close(tools)
   end()
   step()
-  assert.deepEqual([...app.panels.opened.keys()],['constraint'])
-  near(panel.object.position,v(.29,.048,.12))
-  near(app.panels.open(tools.spec,mat()).object.position,v(-.29,.048,.12))
-})
-
-test('invalid entries and unavailable storage leave default placement and session caching usable',t=>{
-  const storage=storageFixture(t)
-  const spec={id:'future',title:'Future',rows:[]}
-  const good={id:spec.id,open:true,position:[1,2,3],orientation:[0,0,0,1]}
-  for(const raw of [null,'{','{}',...[
-    {open:1},{id:'unknown'}
-  ].map(overrides=>JSON.stringify([{...good,...overrides}]))]){
-    storage.raw=raw
-    const manager=new PanelManager(new T.Scene())
-    manager.restore([spec])
-    assert.equal(manager.cache.size,0)
-    const panel=manager.open(spec,mat())
-    near(panel.object.position,v(.29,-.19,-.48))
-    manager.dispose()
-  }
-  storage.raw=JSON.stringify([null,{...good,id:'unknown'},good])
-  const manager=new PanelManager(new T.Scene())
-  manager.restore([spec])
-  assert.equal(manager.cache.size,1)
-  near(manager.opened.get(spec.id).object.position,v(.29,-.19,-.48))
-  manager.dispose()
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw Error('blocked')}})
-  const blocked=new PanelManager(new T.Scene())
-  blocked.restore([spec])
-  const first=blocked.open(spec,mat())
-  blocked.endSession()
-  blocked.restore([spec])
-  assert.equal(blocked.opened.get(spec.id),first)
-  blocked.close(first)
-  blocked.dispose()
-})
-
-test('legacy poses are ignored and cached panels reset to the new entry frame',t=>{
-  const storage=storageFixture(t)
-  const specs=['tools','constraint'].map((id,i)=>({id,title:id,rows:[],config:{side:i?.29:-.29}}))
-  storage.legacy=JSON.stringify(specs.map(({id},i)=>({id,open:i===0,position:[9,9,9],orientation:[0,1,0,0]})))
-  const manager=new PanelManager(new T.Scene())
+  assert.equal(app.panels.opened.size,0)
+  assert.equal(app.panels.cache.size,0)
   const head=mat().makeRotationY(.9).setPosition(2,1.7,-3)
-  manager.restore(specs,head)
-  const tools=manager.opened.get('tools')
-  assert.equal(manager.opened.size,1)
-  near(tools.object.position,v(-.29,-.19,-.48).applyMatrix4(head))
-  assert.equal(storage.writes,0)
-  const relative=head.clone().invert().multiply(tools.object.matrix)
-  tools.object.rotateX(.7)
-  tools.object.position.set(9,9,9)
-  manager.endSession()
-  const next=mat().makeRotationY(-1.2).setPosition(-1,1.4,2)
-  manager.restore(specs,next)
-  same(tools.object.matrix,next.clone().multiply(relative))
-  near(manager.open(specs[1],next).object.position,v(.29,-.19,-.48).applyMatrix4(next))
-  manager.dispose()
+  const fresh=new PanelManager(new T.Scene())
+  for(const {spec} of [panel,tools]){
+    same(app.panels.open(spec,head).object.matrix,fresh.open(spec,head).object.matrix)
+  }
+  fresh.dispose()
+  assert.equal(accesses,0)
 })
 
 test('XR triangle commands preserve the tool, selection and dismissal guards across hole repair',async t=>{
